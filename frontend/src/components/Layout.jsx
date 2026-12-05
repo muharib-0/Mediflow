@@ -12,8 +12,8 @@ export default function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout(); // waits for the server to revoke the refresh token
     navigate('/login');
   }
 

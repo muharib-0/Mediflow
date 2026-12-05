@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     # Third-party
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',  # lets logout revoke refresh tokens
     'corsheaders',
     # Project apps
     'accounts.apps.AccountsConfig',
@@ -144,12 +145,23 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
+    # Per-IP limits on the unauthenticated auth endpoints (ScopedRateThrottle
+    # on those views). Counts live in the cache; use a shared cache such as
+    # Redis when running more than one server process.
+    'DEFAULT_THROTTLE_RATES': {
+        'login': '10/minute',
+        'register': '10/hour',
+        'otp': '20/hour',
+    },
 }
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
+    # A used refresh token is revoked, so a stolen copy can't be replayed
+    # after the real client has refreshed.
+    'BLACKLIST_AFTER_ROTATION': True,
 }
 
 FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:5173')

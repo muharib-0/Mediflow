@@ -11,6 +11,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
@@ -53,6 +54,8 @@ def issue_otp(user, *, force=False):
 class RegisterView(generics.CreateAPIView):
     """POST /api/accounts/register/"""
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'register'
     serializer_class = RegisterSerializer
 
     def create(self, request, *args, **kwargs):
@@ -70,6 +73,10 @@ class RegisterView(generics.CreateAPIView):
 class VerifyEmailOTPView(APIView):
     """POST /api/accounts/verify-email/ with {email, code}."""
     permission_classes = [permissions.AllowAny]
+    # The per-code 5-attempt limit stops guessing one code; this per-IP
+    # limit stops cycling through "resend, guess 5 times" in a loop.
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'otp'
     invalid_message = 'This code is invalid or has expired. Request a new code.'
 
     def post(self, request):
@@ -108,6 +115,8 @@ class VerifyEmailOTPView(APIView):
 class ResendEmailOTPView(APIView):
     """POST /api/accounts/resend-verification/ with {email}."""
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'otp'
     generic_message = 'If verification is needed, a code will be sent shortly.'
 
     def post(self, request):
@@ -142,6 +151,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 class LoginView(TokenObtainPairView):
     """POST /api/accounts/login/ -> { access, refresh, user }"""
     serializer_class = CustomTokenObtainPairSerializer
+    throttle_classes = [ScopedRateThrottle]  # slows password guessing
+    throttle_scope = 'login'
 
 
 class MeView(APIView):

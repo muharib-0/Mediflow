@@ -2,7 +2,7 @@ import re
 
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from .models import EmailVerification
@@ -36,6 +36,61 @@ class LoginPayloadTests(TestCase):
         self.assertIn('user', response.json())
         self.assertEqual(response.json()['user']['email'], self.user.email)
         self.assertEqual(response.json()['user']['role'], self.user.role)
+
+
+class LogoutTests(TestCase):
+    def setUp(self):
+        get_user_model().objects.create_user(
+            email='p@example.com', username='p', password='StrongPass123!', role='patient',
+        )
+        self.client = APIClient()
+        self.tokens = self.client.post(
+            LOGIN_URL, {'email': 'p@example.com', 'password': 'StrongPass123!'}, format='json',
+        ).data
+
+    def test_logout_revokes_the_refresh_token(self):
+        response = self.client.post('/api/accounts/logout/', {'refresh': self.tokens['refresh']}, format='json')
+        self.assertEqual(response.status_code, 200)
+
+        reuse = self.client.post('/api/accounts/login/refresh/', {'refresh': self.tokens['refresh']}, format='json')
+
+        self.assertEqual(reuse.status_code, 401)
+
+    def test_a_rotated_refresh_token_cannot_be_used_again(self):
+        first = self.client.post('/api/accounts/login/refresh/', {'refresh': self.tokens['refresh']}, format='json')
+        self.assertEqual(first.status_code, 200)
+
+        replay = self.client.post('/api/accounts/login/refresh/', {'refresh': self.tokens['refresh']}, format='json')
+
+        self.assertEqual(replay.status_code, 401)
+
+
+LOCMEM_CACHE = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'throttle-tests'}}
+
+
+@override_settings(CACHES=LOCMEM_CACHE)
+class ThrottleTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.client = APIClient()
+
+    def test_login_is_rate_limited_per_ip(self):
+        statuses = [
+            self.client.post(LOGIN_URL, {'email': 'x@example.com', 'password': 'wrong'}, format='json').status_code
+            for _ in range(11)
+        ]
+
+        self.assertEqual(statuses[:10], [401] * 10)
+        self.assertEqual(statuses[10], 429)
+
+    def test_verification_codes_are_rate_limited_per_ip(self):
+        statuses = [
+            self.client.post(VERIFY_URL, {'email': 'x@example.com', 'code': '123456'}, format='json').status_code
+            for _ in range(21)
+        ]
+
+        self.assertEqual(statuses[-1], 429)
 
 
 class HasProfileConsistencyTests(TestCase):
