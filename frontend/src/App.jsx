@@ -3,6 +3,7 @@ import Layout from './components/Layout';
 import DoctorDirectoryRoute from './components/DoctorDirectoryRoute';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppointmentList from './pages/AppointmentList';
+import CalendarCallback from './pages/CalendarCallback';
 import PatientCareHistory from './pages/patients_pages/PatientCareHistory';
 import DoctorAvailability from './pages/Doctor_pages/DoctorAvailability';
 import DoctorDetail from './pages/Doctor_pages/DoctorDetail';
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/calendar/callback" element={<ProtectedRoute><CalendarCallback /></ProtectedRoute>} />
         <Route path="/doctors" element={<DoctorDirectoryRoute><DoctorList /></DoctorDirectoryRoute>} />
         <Route path="/doctors/:id" element={<DoctorDirectoryRoute><DoctorDetail /></DoctorDirectoryRoute>} />
         <Route

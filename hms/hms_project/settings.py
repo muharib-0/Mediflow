@@ -173,7 +173,10 @@ CORS_ALLOW_CREDENTIALS = True
 # We strip() to remove any accidental whitespace from .env files.
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '').strip()
 GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET', '').strip()
-GOOGLE_REDIRECT_URI = os.getenv('GOOGLE_REDIRECT_URI', 'http://localhost:8000/calendar/oauth2callback/').strip()
+# Google redirects the browser to this React route, which finishes the flow
+# through the API (see calendar_integration/views.py). Register this exact URL
+# under "Authorized redirect URIs" in the Google Cloud console.
+GOOGLE_REDIRECT_URI = os.getenv('GOOGLE_REDIRECT_URI', f'{FRONTEND_URL}/calendar/callback').strip()
 GOOGLE_SCOPES = ['https://www.googleapis.com/auth/calendar.events']
 # Serverless email function (email_service/). It rejects requests that don't
 # carry this shared secret, so set the same value on both sides.
