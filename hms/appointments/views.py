@@ -9,8 +9,9 @@ instead of Django messages + redirect). If you change the booking logic,
 change it in both places, or better, factor it into a shared service
 function that both the template view and this API view call.
 """
-from django.db import transaction
+from django.db import models, transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -103,6 +104,33 @@ class MyAppointmentsView(generics.ListAPIView):
         if user.is_doctor:
             return base.filter(availability__doctor=user)
         return base.filter(patient=user)
+
+
+class PatientCareHistoryView(generics.ListAPIView):
+    """GET /api/appointments/care-history/ -- the patient's past checkups."""
+
+    permission_classes = [permissions.IsAuthenticated, IsPatient]
+    serializer_class = AppointmentSerializer
+
+    def get_queryset(self):
+        now = timezone.localtime()
+        has_ended = (
+            models.Q(availability__date__lt=now.date())
+            | models.Q(
+                availability__date=now.date(),
+                availability__end_time__lte=now.time(),
+            )
+        )
+        return Appointment.objects.filter(
+            has_ended,
+            patient=self.request.user,
+        ).exclude(
+            status__in=['cancelled', 'no_show'],
+        ).select_related(
+            'availability',
+            'availability__doctor',
+            'prescription',
+        ).order_by('-availability__date', '-availability__start_time')
 
 
 class DoctorPatientHistoryListView(generics.ListAPIView):

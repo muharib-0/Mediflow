@@ -38,7 +38,7 @@ class UserSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name',
             'role', 'phone_number', 'avatar',
-            'has_google_calendar_connected', 'has_profile', 'created_at',
+            'email_verified', 'has_google_calendar_connected', 'has_profile', 'created_at',
         ]
         read_only_fields = ['id', 'role', 'created_at']
 
@@ -75,6 +75,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         password = validated_data.pop('password')
         user = User(**validated_data)
         user.set_password(password)
+        user.is_active = False
         user.save()
         return user
 

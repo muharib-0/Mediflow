@@ -48,8 +48,8 @@ export default function Register() {
 
     try {
       await register(form);
-      setSuccess('Registration successful. You can log in now.');
-      setTimeout(() => navigate('/login'), 700);
+      setSuccess('Registration successful. Check your email for the verification code.');
+      setTimeout(() => navigate(`/verify-email?email=${encodeURIComponent(form.email)}`), 700);
     } catch (err) {
       setError(getErrorMessage(err, 'Could not create your account.'));
     } finally {

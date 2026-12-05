@@ -3,6 +3,7 @@ import Layout from './components/Layout';
 import DoctorDirectoryRoute from './components/DoctorDirectoryRoute';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppointmentList from './pages/AppointmentList';
+import PatientCareHistory from './pages/patients_pages/PatientCareHistory';
 import DoctorAvailability from './pages/Doctor_pages/DoctorAvailability';
 import DoctorDetail from './pages/Doctor_pages/DoctorDetail';
 import DoctorDashboard from './pages/Doctor_pages/DoctorDashboard';
@@ -15,6 +16,7 @@ import PatientDashboard from './pages/patients_pages/PatientDashboard';
 import ProfileSetup from './pages/patients_pages/ProfileSetup';
 import Register from './pages/Register';
 import SymptomChecker from './pages/SymptomChecker';
+import VerifyEmail from './pages/VerifyEmail';
 
 export default function App() {
   return (
@@ -23,6 +25,7 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/doctors" element={<DoctorDirectoryRoute><DoctorList /></DoctorDirectoryRoute>} />
         <Route path="/doctors/:id" element={<DoctorDirectoryRoute><DoctorDetail /></DoctorDirectoryRoute>} />
         <Route
@@ -54,6 +57,14 @@ export default function App() {
           element={
             <ProtectedRoute>
               <AppointmentList />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/care-history"
+          element={
+            <ProtectedRoute role="patient">
+              <PatientCareHistory />
             </ProtectedRoute>
           }
         />

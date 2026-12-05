@@ -1,4 +1,4 @@
-import { Activity, Bot, LogOut, Search, Stethoscope } from 'lucide-react';
+import { Activity, Bot, ClipboardList, LogOut, Search, Stethoscope } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import CalendarStatus from './CalendarStatus';
@@ -58,6 +58,12 @@ export default function Layout() {
             {user && (
               <NavLink to="/appointments" className={navLinkClass}>
                 Appointments
+              </NavLink>
+            )}
+            {user?.role === 'patient' && (
+              <NavLink to="/care-history" className={navLinkClass}>
+                <ClipboardList size={16} />
+                My Care History
               </NavLink>
             )}
             {user?.role === 'doctor' && (

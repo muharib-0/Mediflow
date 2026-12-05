@@ -35,12 +35,13 @@ export default function AppointmentList() {
     loadAppointments();
   }, []);
 
-  // Completed/no-show visits move to the Patient History page — this list
-  // is for the doctor's active/upcoming workload, not a record archive.
-  // Patients still see their own completed visits here (no separate
-  // history page exists for them).
+  // Past appointments belong in the patient-facing My Care History page.
+  // Doctors already have their own Patient History workflow.
   const visibleAppointments = appointments.filter(
-    (a) => user.role !== 'doctor' || !['completed', 'no_show'].includes(a.status)
+    (a) => {
+      if (user.role === 'doctor') return !['completed', 'no_show'].includes(a.status);
+      return new Date(`${a.date}T${a.end_time}`) > new Date() && a.status !== 'cancelled';
+    }
   );
 
   async function cancelAppointment(appointmentId) {
@@ -160,7 +161,7 @@ export default function AppointmentList() {
     <>
       <PageHeader
         title="My appointments"
-        subtitle={user.role === 'doctor' ? 'Appointments booked with you.' : 'Your upcoming and past appointments.'}
+        subtitle={user.role === 'doctor' ? 'Appointments booked with you.' : 'Your upcoming appointments.'}
       />
 
       <div className="space-y-4">

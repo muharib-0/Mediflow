@@ -13,7 +13,9 @@ def send_booking_confirmation_email(appointment):
     try:
         payload = {
             'action': 'BOOKING_CONFIRMATION',
-            'patient_email': appointment.patient.email,
+            # The Lambda contract requires `to_email`; the old `patient_email`
+            # key made every real booking-confirmation request fail validation.
+            'to_email': appointment.patient.email,
             'patient_name': appointment.patient.get_full_name(),
             'doctor_email': appointment.doctor.email,
             'doctor_name': f"Dr. {appointment.doctor.get_full_name()}",

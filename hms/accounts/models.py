@@ -2,6 +2,7 @@
 Custom User model for HMS with role-based authentication.
 """
 from django.contrib.auth.models import AbstractUser
+from django.conf import settings
 from django.db import models
 
 
@@ -20,6 +21,7 @@ class User(AbstractUser):
         default=Role.PATIENT
     )
     phone_number = models.CharField(max_length=15, blank=True)
+    email_verified = models.BooleanField(default=False)
     
     # Google Calendar OAuth tokens
     google_access_token = models.TextField(blank=True, null=True)
@@ -55,3 +57,17 @@ class User(AbstractUser):
     @property
     def has_google_calendar_connected(self):
         return bool(self.google_refresh_token)
+
+
+class EmailVerification(models.Model):
+    """One short-lived, hashed OTP challenge for a newly registered user."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='email_verification')
+    code_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_sent_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'email_verifications'
