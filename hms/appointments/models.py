@@ -1,8 +1,9 @@
 """
 Models for appointment booking.
 """
-from django.db import models
 from django.conf import settings
+from django.db import models, transaction
+from django.utils import timezone
 
 
 class Appointment(models.Model):
@@ -22,10 +23,15 @@ class Appointment(models.Model):
         on_delete=models.CASCADE,
         related_name='appointments'
     )
-    availability = models.OneToOneField(
+    # A ForeignKey, not a OneToOneField: a cancelled appointment keeps its row
+    # (it's part of the patient's record), and the slot must still be
+    # bookable again. "Only one live appointment per slot" is enforced by the
+    # partial unique constraint in Meta instead.
+    # PROTECT: deleting a slot must never silently delete medical history.
+    availability = models.ForeignKey(
         'doctors.Availability',
-        on_delete=models.CASCADE,
-        related_name='appointment'
+        on_delete=models.PROTECT,
+        related_name='appointments',
     )
     status = models.CharField(
         max_length=20,
@@ -49,6 +55,13 @@ class Appointment(models.Model):
         verbose_name = 'Appointment'
         verbose_name_plural = 'Appointments'
         ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['availability'],
+                condition=~models.Q(status='cancelled'),
+                name='unique_active_appointment_per_slot',
+            ),
+        ]
     
     def __str__(self):
         doctor = self.availability.doctor
@@ -71,15 +84,20 @@ class Appointment(models.Model):
         return self.availability.end_time
     
     def cancel(self):
-        """Cancel the appointment and free up the slot."""
-        from django.utils import timezone
-        self.status = 'cancelled'
-        self.cancelled_at = timezone.now()
-        self.save()
-        
-        # Free up the availability slot
-        self.availability.is_booked = False
-        self.availability.save()
+        """Cancel the appointment and free up the slot, atomically.
+
+        The slot row is locked first (same lock the booking code takes), so a
+        cancel can't interleave with a booking of the same slot.
+        """
+        Availability = self._meta.get_field('availability').related_model
+        with transaction.atomic():
+            slot = Availability.objects.select_for_update().get(pk=self.availability_id)
+            self.status = 'cancelled'
+            self.cancelled_at = timezone.now()
+            self.save(update_fields=['status', 'cancelled_at', 'updated_at'])
+            slot.is_booked = False
+            slot.save(update_fields=['is_booked', 'updated_at'])
+            self.availability = slot
 
 
 class AppointmentPrescription(models.Model):

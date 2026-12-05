@@ -1,12 +1,90 @@
-from django.test import TestCase
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from doctors.models import Availability
 from .models import Appointment
+
+
+@mock.patch('appointments.views.send_booking_confirmation_email')
+class CancelAndRebookTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.patient = user_model.objects.create_user(
+            email='p1@example.com', username='p1', password='safe-password-123', role='patient',
+        )
+        self.other_patient = user_model.objects.create_user(
+            email='p2@example.com', username='p2', password='safe-password-123', role='patient',
+        )
+        self.doctor = user_model.objects.create_user(
+            email='doc@example.com', username='doc', password='safe-password-123', role='doctor',
+        )
+        self.slot = Availability.objects.create(
+            doctor=self.doctor,
+            date=timezone.localdate() + timedelta(days=1),
+            start_time='09:00',
+            end_time='09:30',
+        )
+        self.client = APIClient()
+
+    def book(self, user):
+        self.client.force_authenticate(user)
+        return self.client.post(f'/api/appointments/book/{self.slot.id}/', {'reason': 'Checkup'}, format='json')
+
+    def test_cancelled_slot_can_be_booked_again(self, _email):
+        first = self.book(self.patient)
+        self.assertEqual(first.status_code, 201)
+
+        cancel = self.client.post(f"/api/appointments/{first.data['id']}/cancel/")
+        self.assertEqual(cancel.status_code, 200)
+
+        second = self.book(self.other_patient)
+
+        self.assertEqual(second.status_code, 201)
+        # The cancelled appointment is kept as history; the new one is live.
+        self.assertEqual(
+            sorted(Appointment.objects.filter(availability=self.slot).values_list('status', flat=True)),
+            ['cancelled', 'confirmed'],
+        )
+        self.slot.refresh_from_db()
+        self.assertTrue(self.slot.is_booked)
+
+    def test_booking_a_taken_slot_returns_409(self, _email):
+        self.assertEqual(self.book(self.patient).status_code, 201)
+
+        response = self.book(self.other_patient)
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_database_rejects_two_live_appointments_on_one_slot(self, _email):
+        Appointment.objects.create(patient=self.patient, availability=self.slot, status='confirmed')
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Appointment.objects.create(patient=self.other_patient, availability=self.slot, status='confirmed')
+
+    def test_expired_slot_cleanup_keeps_slots_that_have_history(self, _email):
+        cancelled = Appointment.objects.create(patient=self.patient, availability=self.slot, status='cancelled')
+        unused_slot = Availability.objects.create(
+            doctor=self.doctor,
+            date=timezone.localdate() + timedelta(days=1),
+            start_time='10:00',
+            end_time='10:30',
+        )
+        # Move both slots into the past (save() refuses past dates for new slots).
+        Availability.objects.filter(pk__in=[self.slot.pk, unused_slot.pk]).update(
+            date=timezone.localdate() - timedelta(days=2),
+        )
+
+        Availability.delete_expired_slots()
+
+        self.assertTrue(Appointment.objects.filter(pk=cancelled.pk).exists())
+        self.assertTrue(Availability.objects.filter(pk=self.slot.pk).exists())
+        self.assertFalse(Availability.objects.filter(pk=unused_slot.pk).exists())
 
 
 class BookingApiTests(TestCase):

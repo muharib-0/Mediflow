@@ -9,7 +9,9 @@ instead of Django messages + redirect). If you change the booking logic,
 change it in both places, or better, factor it into a shared service
 function that both the template view and this API view call.
 """
-from django.db import models, transaction
+import logging
+
+from django.db import IntegrityError, models, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, permissions, status
@@ -25,6 +27,10 @@ from .serializers import (
     DoctorPatientDetailSerializer, MarkAppointmentStatusSerializer,
 )
 from .services import send_booking_confirmation_email
+
+logger = logging.getLogger(__name__)
+
+SLOT_TAKEN_MESSAGE = 'Sorry, this slot was just booked by another patient. Please choose a different slot.'
 
 
 class BookAppointmentView(APIView):
@@ -49,10 +55,7 @@ class BookAppointmentView(APIView):
                 locked_slot = Availability.objects.select_for_update().get(id=slot_id)
 
                 if locked_slot.is_booked:
-                    return Response(
-                        {'detail': 'Sorry, this slot was just booked by another patient. Please choose a different slot.'},
-                        status=status.HTTP_409_CONFLICT,
-                    )
+                    return Response({'detail': SLOT_TAKEN_MESSAGE}, status=status.HTTP_409_CONFLICT)
 
                 locked_slot.is_booked = True
                 locked_slot.save()
@@ -87,8 +90,10 @@ class BookAppointmentView(APIView):
                 except Exception as e:
                     print(f"Email notification error: {e}")
 
-        except Exception as e:
-            return Response({'detail': f'An error occurred while booking: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+        except IntegrityError:
+            # Safety net: the unique_active_appointment_per_slot constraint
+            # rejected a second live booking for this slot.
+            return Response({'detail': SLOT_TAKEN_MESSAGE}, status=status.HTTP_409_CONFLICT)
 
         return Response(AppointmentSerializer(appointment).data, status=status.HTTP_201_CREATED)
 

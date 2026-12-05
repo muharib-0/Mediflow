@@ -117,16 +117,15 @@ class Availability(models.Model):
     
     @classmethod
     def delete_expired_slots(cls, doctor=None):
-        """Delete UNBOOKED slots whose scheduled time has already passed.
+        """Delete past slots that were never used by any appointment.
 
-        Booked slots are explicitly excluded — an Appointment has a
-        OneToOneField(..., on_delete=CASCADE) to this model, so deleting a
-        booked slot silently deletes the appointment (and its prescription)
-        with it. That was the actual bug: past appointments and patient
-        history were disappearing together because this method was wiping
-        out real medical records, not just clearing calendar clutter.
+        A cancelled appointment leaves its slot with is_booked=False, so
+        filtering on is_booked alone still deleted slots that carry history
+        (and, with the old CASCADE, the cancelled appointments with them).
+        Appointment.availability is now on_delete=PROTECT, so excluding any
+        slot that has appointments is required, not just safer.
         """
-        queryset = cls.objects.filter(is_booked=False)
+        queryset = cls.objects.filter(is_booked=False, appointments__isnull=True)
         if doctor is not None:
             queryset = queryset.filter(doctor=doctor)
         now = timezone.localtime()
