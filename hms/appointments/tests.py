@@ -266,6 +266,8 @@ class BookingApiTests(TestCase):
         self.assertTrue(self.slot.is_booked)
 
     def test_doctor_can_update_appointment_to_checked_in_and_in_progress(self):
+        # Check-in is only allowed on the day of the appointment.
+        Availability.objects.filter(pk=self.slot.pk).update(date=timezone.localdate())
         appointment = Appointment.objects.create(
             patient=self.patient,
             availability=self.slot,
@@ -298,7 +300,7 @@ class BookingApiTests(TestCase):
             patient=self.patient,
             availability=self.slot,
             reason='Routine consultation',
-            status='confirmed',
+            status='in_progress',  # prescriptions need the patient to have checked in
         )
         self.client.force_authenticate(self.doctor)
 
@@ -380,3 +382,110 @@ class BookingApiTests(TestCase):
         self.assertEqual(len(response.data['results']), 1)
         self.assertEqual(response.data['results'][0]['patient_name'], 'Asha Khan')
         self.assertEqual(response.data['results'][0]['reason'], 'Headache consultation')
+
+
+class AppointmentLifecycleTests(TestCase):
+    """Statuses only move forward, at sensible times; prescriptions are validated."""
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.patient = user_model.objects.create_user(
+            email='pat@example.com', username='pat', password='x-pass-123', role='patient',
+        )
+        self.doctor = user_model.objects.create_user(
+            email='doc@example.com', username='doc', password='x-pass-123', role='doctor',
+        )
+        self.other_doctor = user_model.objects.create_user(
+            email='doc2@example.com', username='doc2', password='x-pass-123', role='doctor',
+        )
+        self.slot = Availability.objects.create(
+            doctor=self.doctor, date=timezone.localdate() + timedelta(days=7), start_time='09:00', end_time='09:30',
+            is_booked=True,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.doctor)
+
+    def appointment(self, status='confirmed'):
+        return Appointment.objects.create(patient=self.patient, availability=self.slot, status=status)
+
+    def set_status(self, appointment, new_status):
+        return self.client.post(f'/api/appointments/{appointment.id}/status/', {'status': new_status}, format='json')
+
+    def move_slot_to_past(self):
+        Availability.objects.filter(pk=self.slot.pk).update(date=timezone.localdate() - timedelta(days=1))
+
+    def test_completed_appointment_cannot_go_back(self):
+        self.move_slot_to_past()
+        appointment = self.appointment('completed')
+
+        self.assertEqual(self.set_status(appointment, 'in_progress').status_code, 400)
+        self.assertEqual(self.set_status(appointment, 'confirmed').status_code, 400)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.status, 'completed')
+
+    def test_patient_cannot_be_checked_in_days_early(self):
+        response = self.set_status(self.appointment(), 'checked_in')
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_no_show_only_after_the_start_time(self):
+        appointment = self.appointment()
+        self.assertEqual(self.set_status(appointment, 'no_show').status_code, 400)
+
+        self.move_slot_to_past()
+        self.assertEqual(self.set_status(appointment, 'no_show').status_code, 200)
+
+    def test_doctor_can_cancel_and_the_slot_is_freed(self):
+        appointment = self.appointment()
+
+        response = self.client.post(f'/api/appointments/{appointment.id}/cancel/')
+
+        self.assertEqual(response.status_code, 200)
+        self.slot.refresh_from_db()
+        self.assertFalse(self.slot.is_booked)
+
+    def test_other_doctor_cannot_cancel(self):
+        appointment = self.appointment()
+        self.client.force_authenticate(self.other_doctor)
+
+        response = self.client.post(f'/api/appointments/{appointment.id}/cancel/')
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_patient_cannot_cancel_a_visit_in_progress(self):
+        appointment = self.appointment('in_progress')
+        self.client.force_authenticate(self.patient)
+
+        response = self.client.post(f'/api/appointments/{appointment.id}/cancel/')
+
+        self.assertEqual(response.status_code, 400)
+
+    def prescribe(self, appointment, payload):
+        return self.client.post(f'/api/appointments/{appointment.id}/prescription/', payload, format='json')
+
+    def test_prescription_needs_a_checked_in_patient(self):
+        response = self.prescribe(self.appointment('confirmed'), {'diagnosis': 'Flu'})
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_malformed_medications_are_rejected_not_stored(self):
+        appointment = self.appointment('in_progress')
+
+        response = self.prescribe(appointment, {'medications': [{'name': 'Paracetamol'}]})  # no dosage/frequency
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AppointmentPrescription.objects.exists())
+        # The patient's appointment list still works.
+        self.client.force_authenticate(self.patient)
+        self.assertEqual(self.client.get('/api/appointments/mine/').status_code, 200)
+
+    def test_non_text_diagnosis_is_a_400_not_a_500(self):
+        response = self.prescribe(self.appointment('in_progress'), {'diagnosis': {'not': 'text'}})
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_second_prescription_is_a_409(self):
+        appointment = self.appointment('in_progress')
+        self.assertEqual(self.prescribe(appointment, {'diagnosis': 'Flu'}).status_code, 201)
+
+        self.assertEqual(self.prescribe(appointment, {'diagnosis': 'Flu again'}).status_code, 409)

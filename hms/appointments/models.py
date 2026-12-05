@@ -17,7 +17,21 @@ class Appointment(models.Model):
         ('no_show', 'No Show'),
         ('cancelled', 'Cancelled'),
     ]
-    
+
+    # The doctor-driven lifecycle. Statuses only move forward; completed,
+    # no_show and cancelled are final. Cancelling goes through cancel(), not
+    # this table, because it also frees the slot.
+    ALLOWED_TRANSITIONS = {
+        'confirmed': {'checked_in', 'in_progress', 'completed', 'no_show'},
+        'checked_in': {'in_progress', 'completed'},
+        'in_progress': {'completed'},
+        'completed': set(),
+        'no_show': set(),
+        'cancelled': set(),
+    }
+    # A prescription needs the patient to have actually turned up.
+    PRESCRIBABLE_STATUSES = {'checked_in', 'in_progress', 'completed'}
+
     patient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -82,7 +96,23 @@ class Appointment(models.Model):
     @property
     def end_time(self):
         return self.availability.end_time
-    
+
+    def transition_error(self, new_status):
+        """Why the doctor can't move this appointment to new_status (None if allowed)."""
+        if new_status not in self.ALLOWED_TRANSITIONS.get(self.status, set()):
+            return f"Cannot change status from '{self.status}' to '{new_status}'."
+        slot = self.availability
+        if new_status in {'checked_in', 'in_progress'} and slot.date != timezone.localdate():
+            return 'Patients can only be checked in on the day of the appointment.'
+        if new_status in {'completed', 'no_show'} and slot.is_in_future:
+            return 'This appointment has not started yet.'
+        return None
+
+    @property
+    def can_be_cancelled(self):
+        """Only a confirmed appointment that hasn't started can be cancelled."""
+        return self.status == 'confirmed' and self.availability.is_in_future
+
     def cancel(self):
         """Cancel the appointment and free up the slot, atomically.
 

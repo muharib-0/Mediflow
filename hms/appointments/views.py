@@ -21,7 +21,7 @@ from .models import Appointment, AppointmentPrescription, PatientRecordAccess
 from .serializers import (
     AppointmentPrescriptionSerializer,
     AppointmentSerializer, BookAppointmentSerializer, DoctorPatientHistorySerializer,
-    DoctorPatientDetailSerializer, MarkAppointmentStatusSerializer,
+    DoctorPatientDetailSerializer, MarkAppointmentStatusSerializer, PrescriptionInputSerializer,
 )
 from hms_project.queue import enqueue_on_commit
 from .tasks import (
@@ -213,45 +213,26 @@ class MarkAppointmentStatusView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
 
     def post(self, request, appointment_id):
-        appointment = get_object_or_404(
-            Appointment.objects.select_related('availability', 'availability__doctor'),
-            id=appointment_id,
-            availability__doctor=request.user,
-        )
-
-        if appointment.status == 'cancelled':
-            return Response(
-                {'detail': 'Cannot update a cancelled appointment.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         serializer = MarkAppointmentStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         new_status = serializer.validated_data['status']
         notes = serializer.validated_data['notes']
 
-        allowed_progression = ['confirmed', 'checked_in', 'in_progress', 'completed', 'no_show']
-        if appointment.status not in allowed_progression:
-            return Response(
-                {'detail': f"Cannot update status from '{appointment.status}'."},
-                status=status.HTTP_400_BAD_REQUEST,
+        with transaction.atomic():
+            # Lock the row so two quick clicks can't both pass the check below.
+            appointment = get_object_or_404(
+                Appointment.objects.select_for_update(of=('self',)).select_related('availability', 'availability__doctor'),
+                id=appointment_id,
+                availability__doctor=request.user,
             )
+            error = appointment.transition_error(new_status)
+            if error:
+                return Response({'detail': error}, status=status.HTTP_400_BAD_REQUEST)
 
-        if new_status == 'completed' and appointment.availability.is_in_future:
-            return Response(
-                {'detail': 'This appointment has not happened yet.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if new_status == 'no_show' and appointment.availability.is_in_future:
-            return Response(
-                {'detail': 'This appointment cannot be marked as no-show before the scheduled time passes.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        appointment.status = new_status
-        if notes:
-            appointment.notes = notes
-        appointment.save()
+            appointment.status = new_status
+            if notes:
+                appointment.notes = notes
+            appointment.save(update_fields=['status', 'notes', 'updated_at'])
 
         return Response(AppointmentSerializer(appointment).data)
 
@@ -267,30 +248,31 @@ class AppointmentPrescriptionView(APIView):
             availability__doctor=request.user,
         )
 
-        if appointment.status not in ['confirmed', 'checked_in', 'in_progress', 'completed']:
+        if appointment.status not in Appointment.PRESCRIBABLE_STATUSES:
             return Response(
-                {'detail': 'A prescription can only be created for an active or completed appointment.'},
+                {'detail': 'A prescription can only be written once the patient has checked in.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        diagnosis = request.data.get('diagnosis', '').strip()
-        notes = request.data.get('notes', '').strip()
-        medications = request.data.get('medications', [])
+        # Validate the input. It used to be saved raw: a non-string diagnosis
+        # was a 500, and a malformed medication list was stored and then
+        # broke every later read of this patient's appointments.
+        serializer = PrescriptionInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
-        if not diagnosis and not notes and not medications:
+        try:
+            with transaction.atomic():
+                prescription = AppointmentPrescription.objects.create(
+                    appointment=appointment,
+                    doctor=request.user,
+                    patient=appointment.patient,
+                    **serializer.validated_data,
+                )
+        except IntegrityError:
             return Response(
-                {'detail': 'Provide at least a diagnosis, notes, or medication list.'},
-                status=status.HTTP_400_BAD_REQUEST,
+                {'detail': 'This appointment already has a prescription.'},
+                status=status.HTTP_409_CONFLICT,
             )
-
-        prescription = AppointmentPrescription.objects.create(
-            appointment=appointment,
-            doctor=request.user,
-            patient=appointment.patient,
-            diagnosis=diagnosis,
-            notes=notes,
-            medications=medications,
-        )
 
         return Response(AppointmentPrescriptionSerializer(prescription).data, status=status.HTTP_201_CREATED)
 
@@ -346,22 +328,25 @@ class PatientAppointmentHistoryView(APIView):
 
 
 class CancelAppointmentView(APIView):
-    """POST /api/appointments/<id>/cancel/"""
-    permission_classes = [permissions.IsAuthenticated, IsPatient]
+    """POST /api/appointments/<id>/cancel/ -- by the patient or by the doctor."""
+    permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, appointment_id):
-        appointment = get_object_or_404(
-            Appointment.objects.select_related('availability', 'availability__doctor'),
-            id=appointment_id,
-            patient=request.user,
-        )
-
-        if not appointment.availability.is_in_future:
-            return Response({'detail': 'Cannot cancel a past appointment.'}, status=status.HTTP_400_BAD_REQUEST)
-        if appointment.status == 'cancelled':
-            return Response({'detail': 'This appointment is already cancelled.'}, status=status.HTTP_400_BAD_REQUEST)
-
         with transaction.atomic():
+            # Filtering by owner makes other people's appointments a 404 (no
+            # probing ids). Locking the row stops a double click from
+            # cancelling (and emailing) twice.
+            appointment = get_object_or_404(
+                Appointment.objects.select_for_update(of=('self',))
+                .select_related('availability', 'availability__doctor')
+                .filter(models.Q(patient=request.user) | models.Q(availability__doctor=request.user)),
+                id=appointment_id,
+            )
+            if not appointment.can_be_cancelled:
+                return Response(
+                    {'detail': 'Only a confirmed appointment that has not started yet can be cancelled.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             appointment.cancel()
             enqueue_on_commit(email_cancellation, appointment.id)
             enqueue_on_commit(remove_appointment_from_calendars, appointment.id)

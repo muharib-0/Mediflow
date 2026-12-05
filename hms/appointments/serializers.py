@@ -86,14 +86,31 @@ class BookAppointmentSerializer(serializers.Serializer):
     """Input for POST /api/appointments/book/<slot_id>/ — the slot itself
     comes from the URL, this just carries the patient-supplied reason."""
 
-    reason = serializers.CharField(required=False, allow_blank=True, default='')
+    reason = serializers.CharField(required=False, allow_blank=True, default='', max_length=1000)
 
 
 class MarkAppointmentStatusSerializer(serializers.Serializer):
-    """Input for POST /api/appointments/<id>/status/ — doctor-only."""
+    """Input for POST /api/appointments/<id>/status/ — doctor-only.
 
-    status = serializers.ChoiceField(choices=['confirmed', 'checked_in', 'in_progress', 'completed', 'no_show'])
-    notes = serializers.CharField(required=False, allow_blank=True, default='')
+    'confirmed' isn't accepted: statuses only move forward (see
+    Appointment.ALLOWED_TRANSITIONS).
+    """
+
+    status = serializers.ChoiceField(choices=['checked_in', 'in_progress', 'completed', 'no_show'])
+    notes = serializers.CharField(required=False, allow_blank=True, default='', max_length=5000)
+
+
+class PrescriptionInputSerializer(serializers.Serializer):
+    """Input for POST /api/appointments/<id>/prescription/."""
+
+    diagnosis = serializers.CharField(required=False, allow_blank=True, default='', max_length=2000, trim_whitespace=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default='', max_length=5000, trim_whitespace=True)
+    medications = MedicationEntrySerializer(many=True, required=False, default=list)
+
+    def validate(self, attrs):
+        if not (attrs['diagnosis'] or attrs['notes'] or attrs['medications']):
+            raise serializers.ValidationError('Provide at least a diagnosis, notes, or one medication.')
+        return attrs
 
 
 class DoctorPatientDetailSerializer(serializers.Serializer):
