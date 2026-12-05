@@ -1,30 +1,43 @@
 """
-Django settings for HMS (Hospital Management System) project.
-"""
+Django settings for Mediflow (HMS).
 
+All configuration comes from environment variables, loaded from hms/.env in
+development (see .env.example). Defaults are safe for production: DEBUG is off
+and a missing SECRET_KEY is an error, not a silent fallback.
+"""
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from celery.schedules import crontab
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
-# Load environment variables
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv(
-    'SECRET_KEY',
-    'django-insecure-development-key-change-this-before-production-2026',
-)
+def env_bool(name, default=False):
+    return os.getenv(name, str(default)).strip().lower() in {'1', 'true', 'yes', 'on'}
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DEBUG', 'True').lower() == 'true'
 
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'testserver']
+def env_list(name, default=''):
+    return [item.strip() for item in os.getenv(name, default).split(',') if item.strip()]
 
-# Application definition
+
+DEBUG = env_bool('DEBUG', False)
+
+SECRET_KEY = os.getenv('SECRET_KEY', '')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            'SECRET_KEY is not set. Set it in the environment, or set DEBUG=true for local development.'
+        )
+    SECRET_KEY = 'django-insecure-local-development-only'
+
+ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', 'localhost,127.0.0.1')
+CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')  # e.g. https://api.example.com (for the admin)
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -36,7 +49,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'corsheaders',
-    # Custom apps
+    # Project apps
     'accounts.apps.AccountsConfig',
     'doctors.apps.DoctorsConfig',
     'patients.apps.PatientsConfig',
@@ -75,65 +88,53 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'hms_project.wsgi.application'
 
-# Database
-# Using SQLite for development, PostgreSQL for production
-if os.getenv('USE_POSTGRES', 'False').lower() == 'true':
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.getenv('DB_NAME'),
-            'USER': os.getenv('DB_USER'),
-            'PASSWORD': os.getenv('DB_PASSWORD'), # No more fallback here!
-            'HOST': os.getenv('DB_HOST', 'localhost'),
-            'PORT': os.getenv('DB_PORT', '5432'),
-        }
+# PostgreSQL only: the app uses ArrayField and partial unique indexes, which
+# SQLite doesn't support. `docker compose up -d` starts one locally.
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': os.getenv('DB_NAME', 'hms_db'),
+        'USER': os.getenv('DB_USER', 'postgres'),
+        'PASSWORD': os.getenv('DB_PASSWORD', ''),
+        'HOST': os.getenv('DB_HOST', 'localhost'),
+        'PORT': os.getenv('DB_PORT', '5432'),
     }
-else:
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
-        }
-    }
+}
 
-# Custom User Model
 AUTH_USER_MODEL = 'accounts.User'
 
-# Password validation
 AUTH_PASSWORD_VALIDATORS = [
-    {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
-    },
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
-# Internationalization
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = 'Asia/Kolkata'
+TIME_ZONE = 'Asia/Kolkata'  # the clinic's local time; slots are stored as local date + time
 USE_I18N = True
 USE_TZ = True
 
 # Static files: only the Django admin's (the frontend is a separate Vite app).
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-
-# Media files
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
-# Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# --- API layer (React frontend) ---------------------------------------
+# --- HTTPS / cookies (production) ------------------------------------------
+if not DEBUG:
+    SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', True)
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '3600'))
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    if env_bool('BEHIND_PROXY', False):
+        # Only when a trusted proxy (Render, Railway, nginx) terminates TLS.
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
+# --- API layer (React frontend) --------------------------------------------
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
@@ -145,42 +146,36 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 20,
 }
 
-from datetime import timedelta  # noqa: E402
-
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
 }
 
-# React app URL — used by calendar_integration's OAuth redirect views to
-# send the browser back to the frontend (not an API call, so this must be
-# a real page it can navigate to).
 FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:5173')
 
-# Vite's default dev port is 5173; 3000 is included for create-react-app.
-CORS_ALLOWED_ORIGINS = os.getenv(
-    'CORS_ALLOWED_ORIGINS',
-    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000',
-).split(',')
-CORS_ALLOW_CREDENTIALS = True
+# Vite's default dev port is 5173.
+CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173')
+# The API uses Bearer tokens in a header, not cookies, so cross-origin
+# credentials aren't needed. Leaving them off narrows what other origins can do.
+CORS_ALLOW_CREDENTIALS = False
 
-# Google Calendar API Settings
-# We strip() to remove any accidental whitespace from .env files.
+# --- Google Calendar --------------------------------------------------------
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '').strip()
 GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET', '').strip()
 # Google redirects the browser to this React route, which finishes the flow
 # through the API (see calendar_integration/views.py). Register this exact URL
 # under "Authorized redirect URIs" in the Google Cloud console.
 GOOGLE_REDIRECT_URI = os.getenv('GOOGLE_REDIRECT_URI', f'{FRONTEND_URL}/calendar/callback').strip()
-GOOGLE_SCOPES = ['https://www.googleapis.com/auth/calendar.events']
-# Serverless email function (email_service/). It rejects requests that don't
-# carry this shared secret, so set the same value on both sides.
+
+# --- Email ------------------------------------------------------------------
+# Booking/cancellation emails go through the serverless function in
+# email_service/. It rejects requests without this shared secret.
 EMAIL_SERVICE_URL = os.getenv('EMAIL_SERVICE_URL', 'http://localhost:3000/dev/email')
 EMAIL_SERVICE_TOKEN = os.getenv('EMAIL_SERVICE_TOKEN', '')
 
-# The console backend makes OTPs visible during local development. Production
-# must provide its SMTP or transactional-provider settings through the environment.
+# Verification codes are sent by Django itself. The console backend prints
+# them in the runserver terminal during local development.
 EMAIL_BACKEND = os.getenv(
     'EMAIL_BACKEND',
     'django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend',
@@ -189,25 +184,43 @@ EMAIL_HOST = os.getenv('EMAIL_HOST', '')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
-EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'true').lower() == 'true'
+EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', True)
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'Mediflow <no-reply@mediflow.local>')
 
-# Redis backs Celery's task queue and result store.
+# --- Celery (background tasks) ------------------------------------------------
 CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
 CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', CELERY_BROKER_URL)
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
-# Set CELERY_TASK_ALWAYS_EAGER=true to run tasks inline (no Redis/worker needed)
-# during local development. Tests always run eagerly (see TEST_RUNNER).
-CELERY_TASK_ALWAYS_EAGER = os.getenv('CELERY_TASK_ALWAYS_EAGER', 'false').lower() == 'true'
+# CELERY_TASK_ALWAYS_EAGER=true runs tasks inline, so local development
+# works without Redis or a worker. Tests always run eagerly (see TEST_RUNNER).
+CELERY_TASK_ALWAYS_EAGER = env_bool('CELERY_TASK_ALWAYS_EAGER', False)
 CELERY_TASK_EAGER_PROPAGATES = True
 # Periodic jobs, run by `celery -A hms_project beat`.
 CELERY_BEAT_SCHEDULE = {
     'cleanup-expired-slots': {
         'task': 'doctors.tasks.cleanup_expired_slots',
         'schedule': crontab(hour=3, minute=0),  # 03:00 in CELERY_TIMEZONE
+    },
+}
+
+# --- Logging ----------------------------------------------------------------
+# Everything at INFO and above goes to stdout, where hosting platforms and
+# `docker logs` pick it up. Code uses logging.getLogger(__name__), not print().
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simple': {'format': '{asctime} {levelname} {name}: {message}', 'style': '{'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'},
+    },
+    'root': {'handlers': ['console'], 'level': os.getenv('LOG_LEVEL', 'INFO')},
+    'loggers': {
+        'django': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
     },
 }
 

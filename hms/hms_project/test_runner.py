@@ -11,6 +11,8 @@ class EagerCeleryTestRunner(DiscoverRunner):
        Setting app.conf.task_always_eager directly is ignored.
     2. A fast password hasher. The real PBKDF2 hasher is deliberately slow,
        and the suite hashes passwords and OTP codes many times.
+    3. No HTTPS redirect. Tests run with production settings (DEBUG off), but
+       the test client speaks plain HTTP and would get 301s.
     """
 
     def setup_test_environment(self, **kwargs):
@@ -18,3 +20,4 @@ class EagerCeleryTestRunner(DiscoverRunner):
         settings.CELERY_TASK_ALWAYS_EAGER = True
         settings.CELERY_TASK_EAGER_PROPAGATES = True
         settings.PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+        settings.SECURE_SSL_REDIRECT = False
