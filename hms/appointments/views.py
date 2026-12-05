@@ -20,7 +20,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsAppointmentOwner, IsDoctor, IsPatient
 from doctors.models import Availability
-from .models import Appointment, AppointmentPrescription
+from .models import Appointment, AppointmentPrescription, PatientRecordAccess
 from .serializers import (
     AppointmentPrescriptionSerializer,
     AppointmentSerializer, BookAppointmentSerializer, DoctorPatientHistorySerializer,
@@ -188,18 +188,35 @@ class AppointmentDetailView(generics.RetrieveAPIView):
     queryset = Appointment.objects.select_related('patient', 'availability', 'availability__doctor')
 
 
+def get_treating_appointment(request, appointment_id):
+    """The appointment that justifies a doctor seeing this patient's medical data.
+
+    It must be booked with the requesting doctor and not cancelled: a
+    cancelled booking is not a care relationship, so it must not unlock
+    anything. Any other case is a 404, so callers can't probe which
+    appointment ids exist.
+    """
+    return get_object_or_404(
+        Appointment.objects.select_related('patient', 'availability', 'availability__doctor')
+        .exclude(status='cancelled'),
+        id=appointment_id,
+        availability__doctor=request.user,
+    )
+
+
+def log_record_access(request, appointment, record):
+    PatientRecordAccess.objects.create(
+        doctor=request.user, patient=appointment.patient, appointment=appointment, record=record,
+    )
+
+
 class AppointmentPatientDetailView(APIView):
     """Doctors may view medical details only for patients booked with them."""
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
 
     def get(self, request, appointment_id):
-        appointment = get_object_or_404(
-            Appointment.objects.select_related(
-                'patient', 'patient__patient_profile', 'availability', 'availability__doctor'
-            ),
-            id=appointment_id,
-            availability__doctor=request.user,
-        )
+        appointment = get_treating_appointment(request, appointment_id)
+        log_record_access(request, appointment, PatientRecordAccess.Record.PROFILE)
         return Response(DoctorPatientDetailSerializer(appointment).data)
 
 
@@ -295,19 +312,28 @@ class AppointmentPrescriptionView(APIView):
 
 
 class PatientAppointmentHistoryView(APIView):
-    """GET /api/appointments/<id>/history/ shows prior clinical history for that patient."""
+    """GET /api/appointments/<id>/history/ shows the patient's earlier visits with this doctor.
+
+    Scoped to the requesting doctor's own visits. Sharing records across
+    doctors needs patient consent, which the app doesn't model yet, so it
+    isn't allowed.
+    """
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
 
     def get(self, request, appointment_id):
-        appointment = get_object_or_404(
-            Appointment.objects.select_related('patient', 'availability', 'availability__doctor'),
-            id=appointment_id,
-            availability__doctor=request.user,
-        )
+        appointment = get_treating_appointment(request, appointment_id)
+        log_record_access(request, appointment, PatientRecordAccess.Record.HISTORY)
 
         history = Appointment.objects.filter(
             patient=appointment.patient,
-        ).select_related('availability', 'availability__doctor').order_by('-availability__date', '-availability__start_time')
+            availability__doctor=request.user,
+        ).exclude(
+            pk=appointment.pk,  # "history" means the other visits, not this one
+        ).exclude(
+            status='cancelled',
+        ).select_related('availability', 'availability__doctor', 'prescription').order_by(
+            '-availability__date', '-availability__start_time',
+        )
 
         data = []
         for past_appointment in history:

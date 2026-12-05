@@ -130,3 +130,32 @@ class AppointmentPrescription(models.Model):
 
     def __str__(self):
         return f"Prescription for {self.patient.get_full_name()} on {self.appointment.date}"
+
+
+class PatientRecordAccess(models.Model):
+    """Append-only audit trail: which doctor viewed which patient's medical data, and when.
+
+    Medical systems are expected to answer "who looked at my records?".
+    SET_NULL keeps the log row even if a user or appointment is later deleted.
+    """
+
+    class Record(models.TextChoices):
+        HISTORY = 'history', 'Visit history'
+        PROFILE = 'profile', 'Medical profile'
+
+    doctor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='record_accesses_made',
+    )
+    patient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='record_accesses_received',
+    )
+    appointment = models.ForeignKey(Appointment, on_delete=models.SET_NULL, null=True, related_name='+')
+    record = models.CharField(max_length=20, choices=Record.choices)
+    accessed_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'patient_record_accesses'
+        ordering = ['-accessed_at']
+
+    def __str__(self):
+        return f'{self.doctor} viewed {self.patient} ({self.record}) at {self.accessed_at:%Y-%m-%d %H:%M}'

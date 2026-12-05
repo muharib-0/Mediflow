@@ -8,7 +8,91 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from doctors.models import Availability, DoctorProfile
-from .models import Appointment
+from patients.models import PatientProfile
+from .models import Appointment, AppointmentPrescription, PatientRecordAccess
+
+
+class MedicalRecordAccessTests(TestCase):
+    """A doctor sees a patient's medical data only through a live appointment with them."""
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.patient = user_model.objects.create_user(
+            email='pat@example.com', username='pat', password='x-pass-123', role='patient',
+        )
+        self.doctor_x = user_model.objects.create_user(
+            email='x@example.com', username='docx', password='x-pass-123', role='doctor',
+        )
+        self.doctor_y = user_model.objects.create_user(
+            email='y@example.com', username='docy', password='x-pass-123', role='doctor',
+        )
+        PatientProfile.objects.create(user=self.patient, allergies=['Penicillin'])
+        day = timezone.localdate() + timedelta(days=1)
+
+        def appointment(doctor, start, status):
+            slot = Availability.objects.create(doctor=doctor, date=day, start_time=start, end_time=f'{start[:2]}:30')
+            return Appointment.objects.create(patient=self.patient, availability=slot, status=status)
+
+        self.x_current = appointment(self.doctor_x, '09:00', 'confirmed')
+        self.x_earlier = appointment(self.doctor_x, '10:00', 'completed')
+        self.y_visit = appointment(self.doctor_y, '11:00', 'completed')
+        AppointmentPrescription.objects.create(
+            appointment=self.y_visit, doctor=self.doctor_y, patient=self.patient, diagnosis="Doctor Y's diagnosis",
+        )
+        self.y_cancelled = appointment(self.doctor_y, '12:00', 'cancelled')
+        self.client = APIClient()
+
+    def test_history_contains_only_the_doctors_own_earlier_visits(self):
+        self.client.force_authenticate(self.doctor_x)
+
+        response = self.client.get(f'/api/appointments/{self.x_current.id}/history/')
+
+        self.assertEqual(response.status_code, 200)
+        ids = [visit['appointment_id'] for visit in response.data['history']]
+        self.assertEqual(ids, [self.x_earlier.id])
+        self.assertNotIn("Doctor Y's diagnosis", str(response.data))
+
+    def test_cancelled_appointment_does_not_unlock_history_or_profile(self):
+        self.client.force_authenticate(self.doctor_y)
+
+        history = self.client.get(f'/api/appointments/{self.y_cancelled.id}/history/')
+        profile = self.client.get(f'/api/appointments/{self.y_cancelled.id}/patient/')
+
+        self.assertEqual(history.status_code, 404)
+        self.assertEqual(profile.status_code, 404)
+
+    def test_doctor_cannot_use_another_doctors_appointment(self):
+        self.client.force_authenticate(self.doctor_y)
+
+        response = self.client.get(f'/api/appointments/{self.x_current.id}/patient/')
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_patients_cannot_use_doctor_record_endpoints(self):
+        self.client.force_authenticate(self.patient)
+
+        response = self.client.get(f'/api/appointments/{self.x_current.id}/history/')
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_every_view_of_medical_data_is_logged(self):
+        self.client.force_authenticate(self.doctor_x)
+
+        self.client.get(f'/api/appointments/{self.x_current.id}/history/')
+        self.client.get(f'/api/appointments/{self.x_current.id}/patient/')
+
+        logged = list(PatientRecordAccess.objects.order_by('accessed_at').values_list('doctor', 'patient', 'record'))
+        self.assertEqual(logged, [
+            (self.doctor_x.id, self.patient.id, 'history'),
+            (self.doctor_x.id, self.patient.id, 'profile'),
+        ])
+
+    def test_refused_requests_are_not_logged(self):
+        self.client.force_authenticate(self.doctor_y)
+
+        self.client.get(f'/api/appointments/{self.y_cancelled.id}/history/')
+
+        self.assertFalse(PatientRecordAccess.objects.exists())
 
 
 @mock.patch('appointments.views.send_booking_confirmation_email')
