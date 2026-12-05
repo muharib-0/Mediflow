@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { User, Activity, Pill, ClipboardList, Edit, X, Save } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { api } from '../../api/client'; 
+import { api } from '../../api/client';
+import { getErrorMessage } from '../../utils/errors';
 
 export default function PatientDashboard() {
   const [data, setData] = useState(null);
@@ -10,6 +11,9 @@ export default function PatientDashboard() {
   
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState({});
+  const [showMetricForm, setShowMetricForm] = useState(false);
+  const [metricForm, setMetricForm] = useState({ weight_lbs: '', bmi: '' });
+  const [metricError, setMetricError] = useState('');
 
   // Helper function to calculate age from Date of Birth
   const calculateAge = (dob) => {
@@ -68,8 +72,24 @@ export default function PatientDashboard() {
     }
   };
 
+  const handleLogMetric = async (e) => {
+    e.preventDefault();
+    setMetricError('');
+    try {
+      await api.post('/api/patients/metrics/', metricForm);
+      setMetricForm({ weight_lbs: '', bmi: '' });
+      setShowMetricForm(false);
+      fetchDashboardData();
+    } catch (err) {
+      setMetricError(getErrorMessage(err, 'Could not save this entry.'));
+    }
+  };
+
   if (loading) return <div className="p-6 text-center text-gray-500">Loading...</div>;
   if (!data) return null;
+
+  // DRF sends decimals as strings; the chart needs numbers.
+  const chartMetrics = (data.recent_metrics || []).map((m) => ({ ...m, weight_lbs: Number(m.weight_lbs) }));
 
   return (
     <div className="min-h-screen bg-gray-50 p-6 font-sans">
@@ -208,13 +228,45 @@ export default function PatientDashboard() {
                   <Activity size={20} />
                   <h2 className="text-lg font-semibold text-gray-900">Weight Tracking</h2>
                 </div>
-                <button className="text-sm text-blue-600 font-medium hover:underline">+ Log Weight</button>
+                <button
+                  className="text-sm text-blue-600 font-medium hover:underline"
+                  onClick={() => setShowMetricForm(!showMetricForm)}
+                >
+                  {showMetricForm ? 'Cancel' : '+ Log Weight'}
+                </button>
               </div>
-              
-              {data.recent_metrics && data.recent_metrics.length > 0 ? (
+
+              {showMetricForm && (
+                <form onSubmit={handleLogMetric} className="mb-6 flex flex-wrap items-end gap-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
+                  <label className="text-xs font-semibold text-gray-500 uppercase">
+                    Weight (lbs)
+                    <input
+                      type="number" step="0.1" min="1" required
+                      value={metricForm.weight_lbs}
+                      onChange={(e) => setMetricForm({ ...metricForm, weight_lbs: e.target.value })}
+                      className="mt-1 block w-32 rounded border border-gray-300 p-2 text-sm normal-case"
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-gray-500 uppercase">
+                    BMI
+                    <input
+                      type="number" step="0.1" min="1" required
+                      value={metricForm.bmi}
+                      onChange={(e) => setMetricForm({ ...metricForm, bmi: e.target.value })}
+                      className="mt-1 block w-24 rounded border border-gray-300 p-2 text-sm normal-case"
+                    />
+                  </label>
+                  <button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+                    Save
+                  </button>
+                  {metricError && <p className="w-full text-sm text-red-600">{metricError}</p>}
+                </form>
+              )}
+
+              {chartMetrics.length > 0 ? (
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={data.recent_metrics} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                    <LineChart data={chartMetrics} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                       <XAxis dataKey="date" />
                       <YAxis yAxisId="left" label={{ value: 'Weight (lbs)', angle: -90, position: 'insideLeft' }} />
