@@ -1,0 +1,15 @@
+# Direct dependencies. Edit this file, then regenerate requirements.txt with:
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.12
+Django==5.2.16
+djangorestframework==3.17.1
+djangorestframework-simplejwt==5.5.1
+django-cors-headers==4.9.0
+psycopg2-binary==2.9.12
+python-dotenv==1.2.2
+requests==2.34.2
+pillow==12.3.0                # User.avatar is an ImageField
+celery[redis]==5.6.3          # background tasks; the redis extra pulls in kombu's transport deps
+google-api-python-client==2.198.0
+google-auth==2.56.2
+google-auth-oauthlib==1.4.0
+tzdata==2026.3                # timezone data on Windows
