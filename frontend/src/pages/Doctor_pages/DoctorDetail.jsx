@@ -1,11 +1,11 @@
 import { CalendarDays, Clock, GraduationCap, IndianRupee, Stethoscope } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
 import { useAuth } from '../../context/AuthContext';
-import { getErrorMessage, unwrapResults } from '../../utils/errors';
+import { getErrorMessage } from '../../utils/errors';
 
 function displaySpecialization(value) {
   return value?.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -37,13 +37,13 @@ export default function DoctorDetail() {
       setLoading(true);
       setError('');
       try {
-        const [{ data: doctorData }, { data: slotsData }] = await Promise.all([
+        const [{ data: doctorData }, slotsData] = await Promise.all([
           api.get(`/api/doctors/${id}/`),
-          api.get('/api/doctors/availability/', { params: { doctor_id: id } }),
+          getAllPages('/api/doctors/availability/', { params: { doctor_id: id } }),
         ]);
         if (!mounted) return;
         setDoctor(doctorData);
-        setSlots(unwrapResults(slotsData));
+        setSlots(slotsData);
       } catch (err) {
         if (mounted) setError(getErrorMessage(err, 'Could not load this doctor’s details.'));
       } finally {

@@ -11,14 +11,19 @@ export default function SymptomChecker() {
     <div className="space-y-6">
       <PageHeader
         title="Symptom checker"
-        subtitle="A guided AI-style conversation that helps patients move toward the right specialist."
+        subtitle="Preview of a planned feature. This is a scripted demo, not a real assistant."
       />
+
+      <div className="mx-auto max-w-4xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        Demo only: the conversation below is pre-written and does not analyse anything you type. It is not
+        medical advice. For anything urgent, contact a doctor or emergency services.
+      </div>
 
       <section className="mx-auto flex h-[620px] max-w-4xl flex-col overflow-hidden rounded-[1.75rem] border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center gap-3 bg-sky-600 p-5 text-white">
           <Bot size={24} />
           <div>
-            <h2 className="font-bold">Symptom Checker AI</h2>
+            <h2 className="font-bold">Symptom Checker (demo)</h2>
             <p className="text-sm text-sky-100">I can help direct you to the right specialist</p>
           </div>
         </div>

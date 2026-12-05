@@ -28,7 +28,7 @@ async function handleSubmit(event) {
       if (user.role === 'doctor') {
         if (user.has_profile) {
           // Send to their requested page, or default to their dashboard
-          navigate(requestedPath || '/doctors/dashboard', { replace: true });
+          navigate(requestedPath || '/doctor/dashboard', { replace: true });
         } else {
           navigate('/doctor/setup', { replace: true });
         }
@@ -37,7 +37,7 @@ async function handleSubmit(event) {
         if (user.has_profile) {
           navigate(requestedPath || '/dashboard', { replace: true });
         } else {
-          navigate('/setup', { replace: true });
+          navigate('/profile/setup', { replace: true });
         }
       }
       
@@ -55,7 +55,16 @@ async function handleSubmit(event) {
         <p className="mt-1 text-sm text-slate-600">Log in with your Mediflow account.</p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <Alert type="error">{error}</Alert>
+          <Alert type="error">
+            {error && (
+              <>
+                {error}{' '}
+                <Link to={`/verify-email?email=${encodeURIComponent(form.email)}`} className="font-semibold underline">
+                  Just registered? Verify your email first.
+                </Link>
+              </>
+            )}
+          </Alert>
           <label className="block">
             <span className="mb-1 block text-sm font-medium">Email</span>
             <input

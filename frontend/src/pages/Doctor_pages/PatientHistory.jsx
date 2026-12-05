@@ -1,10 +1,10 @@
 import { CalendarDays, Clock3, Eye, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../api/client';
+import { getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
-import { getErrorMessage, unwrapResults } from '../../utils/errors';
+import { getErrorMessage } from '../../utils/errors';
 
 const statusOptions = [
   ['all', 'All statuses'],
@@ -29,8 +29,8 @@ export default function PatientHistory() {
 
     setLoading(true);
     setError('');
-    api.get(`/api/appointments/patient-history/?${params.toString()}`)
-      .then(({ data }) => setHistory(unwrapResults(data)))
+    getAllPages(`/api/appointments/patient-history/?${params.toString()}`)
+      .then(setHistory)
       .catch((err) => setError(getErrorMessage(err, 'Could not load patient history.')))
       .finally(() => setLoading(false));
   }, [filters]);

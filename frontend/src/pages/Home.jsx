@@ -9,8 +9,8 @@ const featureCards = [
   },
   {
     icon: Bot,
-    title: 'Use the symptom checker',
-    description: 'Guide patients toward the right specialist before they book.',
+    title: 'Symptom checker (demo)',
+    description: 'A preview of guided specialist matching. Scripted for now.',
   },
   {
     icon: Search,

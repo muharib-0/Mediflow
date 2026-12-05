@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, getAllPages } from '../api/client';
 import Alert from '../components/Alert';
 import PageHeader from '../components/PageHeader';
 import { useAuth } from '../context/AuthContext';
-import { getErrorMessage, unwrapResults } from '../utils/errors';
+import { getErrorMessage } from '../utils/errors';
 
 export default function AppointmentList() {
   const { user } = useAuth();
@@ -22,8 +22,7 @@ export default function AppointmentList() {
     setLoading(true);
     setError('');
     try {
-      const { data } = await api.get('/api/appointments/mine/');
-      setAppointments(unwrapResults(data));
+      setAppointments(await getAllPages('/api/appointments/mine/'));
     } catch (err) {
       setError(getErrorMessage(err, 'Could not load appointments.'));
     } finally {
@@ -195,7 +194,7 @@ export default function AppointmentList() {
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    {user.role === 'patient' && appointment.status !== 'cancelled' && (
+                    {appointment.status === 'confirmed' && (
                       <button className="btn-secondary text-red-700" onClick={() => cancelAppointment(appointment.id)}>
                         Cancel
                       </button>

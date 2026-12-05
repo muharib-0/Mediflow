@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, ClipboardList, Pill } from 'lucide-react';
-import { api } from '../../api/client';
+import { getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
-import { getErrorMessage, unwrapResults } from '../../utils/errors';
+import { getErrorMessage } from '../../utils/errors';
 
 function formatDate(date) {
   return new Intl.DateTimeFormat(undefined, {
@@ -20,8 +20,7 @@ export default function PatientCareHistory() {
   useEffect(() => {
     async function loadHistory() {
       try {
-        const { data } = await api.get('/api/appointments/care-history/');
-        setCheckups(unwrapResults(data));
+        setCheckups(await getAllPages('/api/appointments/care-history/'));
       } catch (err) {
         setError(getErrorMessage(err, 'Could not load your care history.'));
       } finally {

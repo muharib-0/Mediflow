@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../api/client';
+import { api, getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
-import { getErrorMessage, unwrapResults } from '../../utils/errors';
+import { getErrorMessage } from '../../utils/errors';
 
 const emptySlot = { date: '', start_time: '', end_time: '' };
 const emptyBulkSlot = { date: '', start_time: '', end_time: '', slot_duration: '30' };
@@ -20,8 +20,7 @@ export default function DoctorAvailability() {
     setLoading(true);
     setError('');
     try {
-      const { data } = await api.get('/api/doctors/me/availability/');
-      setSlots(unwrapResults(data));
+      setSlots(await getAllPages('/api/doctors/me/availability/'));
     } catch (err) {
       setError(getErrorMessage(err, 'Could not load your availability.'));
     } finally {

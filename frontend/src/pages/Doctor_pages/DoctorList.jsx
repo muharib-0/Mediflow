@@ -1,10 +1,10 @@
 import { Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api } from '../../api/client';
+import { getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import DoctorCard from '../../components/DoctorCard';
 import PageHeader from '../../components/PageHeader';
-import { getErrorMessage, unwrapResults } from '../../utils/errors';
+import { getErrorMessage } from '../../utils/errors';
 
 const specializations = [
   ['', 'All specializations'],
@@ -35,11 +35,10 @@ export default function DoctorList() {
       setLoading(true);
       setError('');
       try {
-        const { data } = await api.get('/api/doctors/', {
+        setDoctors(await getAllPages('/api/doctors/', {
           params: filters,
           signal: controller.signal,
-        });
-        setDoctors(unwrapResults(data));
+        }));
       } catch (err) {
         if (err.name !== 'CanceledError') {
           setError(getErrorMessage(err, 'Could not load doctors.'));
