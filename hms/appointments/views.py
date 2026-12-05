@@ -46,6 +46,12 @@ class BookAppointmentView(APIView):
         if not slot.is_in_future:
             return Response({'detail': 'This slot is no longer available.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        # The directory already hides these doctors, but a direct API call
+        # could still target their slot ids, so the booking path checks too.
+        profile = getattr(slot.doctor, 'doctor_profile', None)
+        if profile is None or not profile.is_bookable:
+            return Response({'detail': 'This doctor is not accepting bookings right now.'}, status=status.HTTP_400_BAD_REQUEST)
+
         input_serializer = BookAppointmentSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
         reason = input_serializer.validated_data['reason']

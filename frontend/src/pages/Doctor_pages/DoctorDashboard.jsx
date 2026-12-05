@@ -141,6 +141,13 @@ export default function DoctorDashboard() {
               </div>
               <p className="text-gray-500 mb-6 capitalize">{profile.specialization.replace('_', ' ')} | {profile.email}</p>
 
+              {!profile.is_verified && (
+                <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  Your profile is waiting for approval. Patients can't see or book you until a Mediflow
+                  admin has verified your credentials.
+                </div>
+              )}
+
               {isEditing ? (
                 <form onSubmit={handleSaveProfile} className="bg-gray-50 p-5 rounded-lg space-y-4 border border-gray-200">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

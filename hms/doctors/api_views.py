@@ -13,12 +13,19 @@ from accounts.permissions import IsDoctor
 from appointments.models import Appointment
 from appointments.serializers import AppointmentSerializer
 from .models import Availability, DoctorProfile
-from .serializers import AvailabilitySerializer, BulkAvailabilitySerializer, DoctorProfileSerializer
+from .serializers import (
+    AvailabilitySerializer, BulkAvailabilitySerializer, DoctorProfileSerializer, PublicDoctorProfileSerializer,
+)
+
+
+def bookable_doctors():
+    """Doctors patients may see and book: approved by staff and accepting patients."""
+    return DoctorProfile.objects.filter(is_verified=True, is_available=True).select_related('user')
 
 
 class DoctorListView(generics.ListAPIView):
     """GET /api/doctors/ lists available doctors for patient browsing."""
-    serializer_class = DoctorProfileSerializer
+    serializer_class = PublicDoctorProfileSerializer
     permission_classes = [permissions.AllowAny]
 
     def initial(self, request, *args, **kwargs):
@@ -27,7 +34,7 @@ class DoctorListView(generics.ListAPIView):
             raise PermissionDenied('Doctors cannot browse the doctor directory.')
 
     def get_queryset(self):
-        queryset = DoctorProfile.objects.filter(is_available=True).select_related('user')
+        queryset = bookable_doctors()
         specialization = self.request.query_params.get('specialization')
         search = self.request.query_params.get('search')
 
@@ -47,9 +54,11 @@ class DoctorListView(generics.ListAPIView):
 
 class DoctorDetailView(generics.RetrieveAPIView):
     """GET /api/doctors/<id>/ returns a doctor's public profile."""
-    serializer_class = DoctorProfileSerializer
+    serializer_class = PublicDoctorProfileSerializer
     permission_classes = [permissions.AllowAny]
-    queryset = DoctorProfile.objects.filter(is_available=True).select_related('user')
+
+    def get_queryset(self):
+        return bookable_doctors()
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
@@ -208,6 +217,7 @@ class PublicAvailabilityListView(generics.ListAPIView):
         queryset = Availability.objects.filter(
             is_booked=False,
             doctor__doctor_profile__is_available=True,
+            doctor__doctor_profile__is_verified=True,
         ).select_related('doctor', 'doctor__doctor_profile')
         now = timezone.localtime()
         # Date-only filtering exposed slots earlier today which then failed at

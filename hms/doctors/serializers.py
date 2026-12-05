@@ -5,7 +5,37 @@ from django.utils import timezone
 from .models import Availability, DoctorProfile
 
 
+class PublicDoctorProfileSerializer(serializers.ModelSerializer):
+    """What patients and anonymous visitors see in the directory.
+
+    No email: a public listing shouldn't hand out doctors' contact
+    addresses. Patients reach doctors through bookings.
+    """
+    user_id = serializers.IntegerField(source='user.id', read_only=True)
+    full_name = serializers.CharField(read_only=True)
+    first_name = serializers.CharField(source='user.first_name', read_only=True)
+    last_name = serializers.CharField(source='user.last_name', read_only=True)
+
+    class Meta:
+        model = DoctorProfile
+        fields = [
+            'id',
+            'user_id',
+            'first_name',
+            'last_name',
+            'full_name',
+            'specialization',
+            'qualification',
+            'experience_years',
+            'bio',
+            'consultation_fee',
+            'is_available',
+        ]
+        read_only_fields = fields
+
+
 class DoctorProfileSerializer(serializers.ModelSerializer):
+    """The logged-in doctor's own profile (GET/PATCH /api/doctors/me/profile/)."""
     user_id = serializers.IntegerField(source='user.id', read_only=True)
     full_name = serializers.CharField(read_only=True)
     email = serializers.EmailField(source='user.email', read_only=True)
@@ -27,8 +57,13 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
             'bio',
             'consultation_fee',
             'is_available',
+            'is_verified',
+            'verified_at',
         ]
-        read_only_fields = ['id', 'user_id', 'email', 'first_name', 'last_name', 'full_name']
+        # is_verified is set by staff in the admin, never by the doctor.
+        read_only_fields = [
+            'id', 'user_id', 'email', 'first_name', 'last_name', 'full_name', 'is_verified', 'verified_at',
+        ]
 
 
 class AvailabilitySerializer(serializers.ModelSerializer):

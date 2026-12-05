@@ -46,18 +46,28 @@ class DoctorProfile(models.Model):
         default=500.00
     )
     is_available = models.BooleanField(default=True)
-    
+    # Anyone can sign up with role=doctor, so a doctor is hidden from patients
+    # and can't be booked until a staff member checks their credentials and
+    # approves them in the Django admin. Doctors can't change this themselves.
+    is_verified = models.BooleanField(default=False)
+    verified_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         db_table = 'doctor_profiles'
         verbose_name = 'Doctor Profile'
         verbose_name_plural = 'Doctor Profiles'
-    
+
     def __str__(self):
         return f"Dr. {self.user.get_full_name()} - {self.get_specialization_display()}"
-    
+
     @property
     def full_name(self):
         return f"Dr. {self.user.get_full_name()}"
+
+    @property
+    def is_bookable(self):
+        """Patients may book this doctor only if approved and currently accepting patients."""
+        return self.is_verified and self.is_available
 
 
 class Availability(models.Model):

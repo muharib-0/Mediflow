@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from doctors.models import Availability
+from doctors.models import Availability, DoctorProfile
 from .models import Appointment
 
 
@@ -24,6 +24,7 @@ class CancelAndRebookTests(TestCase):
         self.doctor = user_model.objects.create_user(
             email='doc@example.com', username='doc', password='safe-password-123', role='doctor',
         )
+        DoctorProfile.objects.create(user=self.doctor, qualification='MBBS', is_verified=True)
         self.slot = Availability.objects.create(
             doctor=self.doctor,
             date=timezone.localdate() + timedelta(days=1),
@@ -98,6 +99,7 @@ class BookingApiTests(TestCase):
             email='doctor@example.com', username='doctor@example.com',
             password='safe-password-123', role='doctor',
         )
+        DoctorProfile.objects.create(user=self.doctor, qualification='MBBS', is_verified=True)
         self.slot = Availability.objects.create(
             doctor=self.doctor,
             date=timezone.localdate() + timedelta(days=1),
