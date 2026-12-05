@@ -1,94 +1,116 @@
-# Mini Hospital Management System (HMS)
+# Mediflow
 
-A comprehensive web application for managing doctor availability and patient appointments with Google Calendar integration and serverless email notifications.
+A hospital appointment system. Patients find approved doctors and book time slots. Doctors manage availability, run visits through a checked-in → in-progress → completed flow, write prescriptions, and see a patient's history with them. Bookings sync to Google Calendar, and emails go out through an AWS Lambda.
 
-## Tech Stack
-- **Backend**: Django 5.x
-- **Database**: PostgreSQL (configured) / SQLite (default)
-- **Frontend**: Bootstrap 5 + Modern CSS
-- **Email Service**: AWS Lambda (Serverless Framework)
-- **Integration**: Google Calendar API
+![CI](https://github.com/muharib-0/Mediflow/actions/workflows/ci.yml/badge.svg)
 
-## Features
-- **Role-based Authentication**: Separate portals for Doctors and Patients.
-- **Doctor Dashboard**: Manage availability slots (single/bulk add), view appointments.
-- **Patient Dashboard**: Browse doctors by specialization, book appointments.
-- **Race Condition Handling**: Prevents double booking of the same slot.
-- **Google Calendar Sync**: Automatically adds appointments to both doctor's and patient's calendars.
-- **Email Notifications**: Serverless function to send welcome and confirmation emails.
+## Stack
 
-## Setup Instructions
+| Part | Technology |
+|---|---|
+| API | Django 5.2, Django REST Framework, Simple JWT (with refresh-token blacklist) |
+| Database | PostgreSQL (array fields, partial unique index) |
+| Background jobs | Celery + Redis (emails, calendar sync, nightly cleanup via Celery Beat) |
+| Frontend | React 18, Vite, Tailwind CSS |
+| Email | AWS Lambda (Serverless Framework, Python 3.12) over SMTP |
+| Integrations | Google Calendar API (OAuth 2.0) |
+| CI | GitHub Actions: backend tests on Postgres, Lambda tests, frontend build |
 
-### 1. Backend Setup
+## How the important parts work
 
-1. **Install Dependencies**:
-   ```bash
-   python -m venv venv
-   .\venv\Scripts\activate
-   pip install -r hms/requirements.txt
-   ```
+**Booking without double-booking.** Booking locks the slot row (`SELECT … FOR UPDATE`) inside a transaction. A partial unique index (`UNIQUE (availability_id) WHERE status <> 'cancelled'`) is the database-level backstop. Because the index ignores cancelled appointments, a cancelled slot can be booked again while the cancelled appointment stays in the patient's record.
 
-2. **Environment Variables**:
-   - Rename `hms/.env.example` to `hms/.env`
-   - Update the configuration (Database, Google OAuth credentials, etc.)
+**Side effects after commit.** Confirmation emails and calendar events are Celery tasks queued with `transaction.on_commit`, so they never run for a booking that rolled back, and a slow external API never holds the slot lock. The tasks are safe to retry. If the email service is down, the booking still succeeds.
 
-3. **Database Migrations**:
-   ```bash
-   cd hms
-   python manage.py migrate
-   ```
+**Who can see medical data.** Doctors sign up freely, but stay hidden and unbookable until staff approve them in the Django admin. A doctor can only see a patient's medical profile and earlier visits through a live (not cancelled) appointment with that patient, and only their own visits. Every such view is written to an append-only audit log (`PatientRecordAccess`).
 
-4. **Create Superuser**:
-   ```bash
-   python create_superuser_standalone.py
-   # Default: admin@example.com / admin123
-   ```
+**Appointment lifecycle.** Statuses only move forward (`confirmed → checked_in → in_progress → completed`, or `no_show`), with time rules: check-in only on the day, `completed`/`no_show` only after the start time. Only a confirmed appointment that hasn't started can be cancelled, by either the patient or the doctor.
 
-5. **Run Server**:
-   ```bash
-   python manage.py runserver
-   ```
-   Access at `http://localhost:8000`
+**Auth.** Registration needs a 6-digit email code (stored hashed, 10-minute expiry, 5 attempts). Login, registration and code endpoints are rate-limited per IP. Logout revokes the refresh token, and a refresh token can't be reused after rotation.
 
-### 2. Serverless Email Service Setup (Optional)
+**Google Calendar with JWT auth.** Google redirects to a React route, which posts the code and the signed `state` to the API with the user's token. The API only accepts a `state` issued to that same user, which blocks OAuth CSRF.
 
-1. **Prerequisites**: Node.js and Serverless Framework installed.
-   ```bash
-   npm install -g serverless
-   ```
+**Email Lambda.** It only accepts requests that carry a shared secret (`Authorization: Bearer …`), so it can't be used as an open relay. Every value is HTML-escaped.
 
-2. **Install Dependencies**:
-   ```bash
-   cd email_service
-   npm install
-   ```
+## Project layout
 
-3. **Run Locally**:
-   ```bash
-   serverless offline
-   ```
-   The service will run at `http://localhost:3000`. Ensure `EMAIL_SERVICE_URL` in Django `.env` matches this.
+```
+hms/                    Django project
+  accounts/             users, email verification, login/logout
+  doctors/              doctor profiles + approval, availability slots
+  appointments/         booking, lifecycle, prescriptions, audit log, Celery tasks
+  patients/             patient profile, dashboard, health metrics
+  calendar_integration/ Google OAuth + calendar events
+  hms_project/          settings, Celery app, test runner
+email_service/          AWS Lambda for transactional email (+ tests)
+frontend/               React app
+docker-compose.yml      local Postgres + Redis
+```
 
-### 3. Google Calendar Integration
+## Running locally
 
-1. Go to Google Cloud Console and create a project.
-2. Enable Google Calendar API.
-3. Create OAuth 2.0 Credentials.
-4. Add `http://localhost:8000/calendar/oauth2callback/` to Authorized Redirect URIs.
-5. Download credentials and update `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`.
+Requirements: Python 3.12+, Node 20+, Docker (or your own PostgreSQL).
 
-## Usage Guide
+```bash
+# 1. Database and Redis
+docker compose up -d
 
-### For Doctors
-- Sign up as a Doctor.
-- Complete your profile (Specialization, Fee, etc.).
-- Go to "Availability" to add slots.
-- Use "Bulk Add" to quickly create slots for a day.
-- Connect Google Calendar from Profile page for sync.
+# 2. Backend
+cd hms
+python -m venv .venv
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env          # macOS/Linux: cp .env.example .env
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver      # http://localhost:8000, admin at /admin/
 
-### For Patients
-- Sign up as a Patient.
-- Browse Doctors by specialization/name.
-- Select a doctor and choose an available slot.
-- Confirm booking.
-- View upcoming appointments in Dashboard.
+# 3. Frontend (new terminal)
+cd frontend
+npm install
+npm run dev                     # http://localhost:5173
+```
+
+With the defaults in `.env.example`, Celery tasks run inline (`CELERY_TASK_ALWAYS_EAGER=true`), so no worker is needed, and verification codes are printed in the `runserver` terminal.
+
+To run real background workers instead, set `CELERY_TASK_ALWAYS_EAGER=false`, then in two more terminals:
+
+```bash
+celery -A hms_project worker -l info
+celery -A hms_project beat -l info      # nightly cleanup of unused past slots
+```
+
+**First doctor:** register as a doctor, then approve them at `/admin/` → Doctor profiles → "Approve selected doctors". Until then they're hidden from patients.
+
+### Email Lambda (optional)
+
+```bash
+cd email_service
+npm install
+# Same token as EMAIL_SERVICE_TOKEN in hms/.env; dry run logs emails instead of sending.
+# (PowerShell: $env:EMAIL_SERVICE_TOKEN="change-me-local-token"; $env:EMAIL_DRY_RUN="true")
+EMAIL_SERVICE_TOKEN=change-me-local-token EMAIL_DRY_RUN=true npx serverless offline
+# -> http://localhost:3000/dev/email
+```
+
+### Google Calendar (optional)
+
+Create an OAuth client in Google Cloud (Calendar API enabled). Add `http://localhost:5173/calendar/callback` as an authorized redirect URI, then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `hms/.env`.
+
+## Tests
+
+```bash
+cd hms && python manage.py test                       # API, uses PostgreSQL
+python -m unittest discover -s email_service          # Lambda (from repo root)
+```
+
+The suite covers the permission rules (patient A vs B, doctor X vs Y), cancel and rebook, concurrent-booking constraints, the status lifecycle, prescription validation, the audit log, email-after-commit behaviour, OAuth state checks, token revocation and rate limits.
+
+## Known limitations / next steps
+
+- The Symptom Checker page is a scripted demo, not a real assistant.
+- Google OAuth tokens are stored unencrypted in the database. They should be encrypted at rest.
+- Times use the clinic's time zone (`Asia/Kolkata`); the frontend assumes the browser is in the same zone.
+- Doctors can only see their own visits with a patient. Sharing records between doctors would need patient consent, which isn't modelled.
+- JWTs are kept in `localStorage`. httpOnly cookies would protect them better against XSS.
+- Planned: a Telegram booking bot on top of the same booking service.
