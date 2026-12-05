@@ -1,13 +1,10 @@
 """
 API views for appointments.
 
-book_appointment_view below is a deliberate 1:1 port of the locking logic
-in appointments/views.py::book_appointment — same select_for_update() +
-transaction.atomic() sequence, same "is it already booked, is it in the
-future" checks. Only the request/response handling changed (JSON in/out
-instead of Django messages + redirect). If you change the booking logic,
-change it in both places, or better, factor it into a shared service
-function that both the template view and this API view call.
+Booking locks the slot row (select_for_update inside transaction.atomic),
+so two patients can't book the same slot. The partial unique constraint on
+Appointment is the database-level backstop. Emails and calendar events are
+queued only after the transaction commits (see hms_project/queue.py).
 """
 import logging
 
@@ -26,7 +23,11 @@ from .serializers import (
     AppointmentSerializer, BookAppointmentSerializer, DoctorPatientHistorySerializer,
     DoctorPatientDetailSerializer, MarkAppointmentStatusSerializer,
 )
-from .services import send_booking_confirmation_email
+from hms_project.queue import enqueue_on_commit
+from .tasks import (
+    add_appointment_to_calendars, email_booking_confirmation, email_cancellation,
+    remove_appointment_from_calendars,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,28 +74,11 @@ class BookAppointmentView(APIView):
                     status='confirmed',
                 )
 
-                try:
-                    from calendar_integration.services import GoogleCalendarService
-                    calendar_service = GoogleCalendarService()
-
-                    if slot.doctor.has_google_calendar_connected:
-                        doctor_event = calendar_service.create_appointment_event(appointment, for_doctor=True)
-                        if doctor_event:
-                            appointment.google_event_id_doctor = doctor_event.get('id', '')
-
-                    if request.user.has_google_calendar_connected:
-                        patient_event = calendar_service.create_appointment_event(appointment, for_doctor=False)
-                        if patient_event:
-                            appointment.google_event_id_patient = patient_event.get('id', '')
-
-                    appointment.save()
-                except Exception as e:
-                    print(f"Google Calendar integration error: {e}")
-
-                try:
-                    send_booking_confirmation_email(appointment)
-                except Exception as e:
-                    print(f"Email notification error: {e}")
+                # Network calls used to run here, inside the transaction,
+                # while the slot row was locked: a slow Google API held the
+                # lock, and a rollback left orphan calendar events behind.
+                enqueue_on_commit(email_booking_confirmation, appointment.id)
+                enqueue_on_commit(add_appointment_to_calendars, appointment.id)
 
         except IntegrityError:
             # Safety net: the unique_active_appointment_per_slot constraint
@@ -377,6 +361,8 @@ class CancelAppointmentView(APIView):
         if appointment.status == 'cancelled':
             return Response({'detail': 'This appointment is already cancelled.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        appointment.cancel()
-        # TODO (same as the template view): delete Google Calendar events, send cancellation email
+        with transaction.atomic():
+            appointment.cancel()
+            enqueue_on_commit(email_cancellation, appointment.id)
+            enqueue_on_commit(remove_appointment_from_calendars, appointment.id)
         return Response(AppointmentSerializer(appointment).data)

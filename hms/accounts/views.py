@@ -2,7 +2,6 @@
 API views for accounts: register, JWT login (with user info attached),
 and the "who am I" endpoint the React app calls on load / after refresh.
 """
-import logging
 import secrets
 from datetime import timedelta
 
@@ -16,25 +15,16 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from hms_project.queue import enqueue_on_commit
 from .models import EmailVerification
 from .serializer import RegisterSerializer, UserSerializer
 from .tasks import send_verification_otp_email
 
-logger = logging.getLogger(__name__)
 User = get_user_model()
 
 OTP_LIFETIME = timedelta(minutes=10)
 RESEND_COOLDOWN = timedelta(seconds=60)
 MAX_OTP_ATTEMPTS = 5
-
-
-def _queue_otp_email(email, code):
-    try:
-        send_verification_otp_email.delay(email, code)
-    except Exception:
-        # The user can request a new code. Never let a broker outage turn a
-        # successful registration into a 500 after the account was committed.
-        logger.exception('Could not queue the verification email')
 
 
 def issue_otp(user, *, force=False):
@@ -54,9 +44,9 @@ def issue_otp(user, *, force=False):
             'last_sent_at': now,
         },
     )
-    # Queue only after commit: otherwise the email can go out for a row that
-    # is later rolled back, or the worker can run before the row exists.
-    transaction.on_commit(lambda: _queue_otp_email(user.email, code))
+    # Queued after commit; a queueing failure is logged and the user can
+    # request a new code (see hms_project/queue.py).
+    enqueue_on_commit(send_verification_otp_email, user.email, code)
     return True
 
 

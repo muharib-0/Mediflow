@@ -175,8 +175,10 @@ GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '').strip()
 GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET', '').strip()
 GOOGLE_REDIRECT_URI = os.getenv('GOOGLE_REDIRECT_URI', 'http://localhost:8000/calendar/oauth2callback/').strip()
 GOOGLE_SCOPES = ['https://www.googleapis.com/auth/calendar.events']
-# Email Service URL (Serverless)
+# Serverless email function (email_service/). It rejects requests that don't
+# carry this shared secret, so set the same value on both sides.
 EMAIL_SERVICE_URL = os.getenv('EMAIL_SERVICE_URL', 'http://localhost:3000/dev/email')
+EMAIL_SERVICE_TOKEN = os.getenv('EMAIL_SERVICE_TOKEN', '')
 
 # The console backend makes OTPs visible during local development. Production
 # must provide its SMTP or transactional-provider settings through the environment.

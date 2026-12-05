@@ -1,15 +1,76 @@
 from datetime import timedelta
 from unittest import mock
 
+import requests
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from doctors.models import Availability, DoctorProfile
 from patients.models import PatientProfile
 from .models import Appointment, AppointmentPrescription, PatientRecordAccess
+
+
+@override_settings(EMAIL_SERVICE_URL='https://email.test/email', EMAIL_SERVICE_TOKEN='secret-token')
+@mock.patch('appointments.services.requests.post')
+class BookingNotificationTests(TestCase):
+    """Emails go out after the booking commits, and an email outage never breaks booking."""
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.patient = user_model.objects.create_user(
+            email='pat@example.com', username='pat', password='x-pass-123', role='patient', first_name='Asha',
+        )
+        self.doctor = user_model.objects.create_user(
+            email='doc@example.com', username='doc', password='x-pass-123', role='doctor',
+        )
+        DoctorProfile.objects.create(user=self.doctor, qualification='MBBS', is_verified=True)
+        self.slot = Availability.objects.create(
+            doctor=self.doctor, date=timezone.localdate() + timedelta(days=1), start_time='09:00', end_time='09:30',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.patient)
+
+    def book(self):
+        # TestCase never commits; run the on_commit callbacks explicitly.
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(f'/api/appointments/book/{self.slot.id}/', {'reason': 'Checkup'}, format='json')
+
+    def test_booking_sends_an_authenticated_confirmation_after_commit(self, post):
+        response = self.book()
+
+        self.assertEqual(response.status_code, 201)
+        post.assert_called_once()
+        _, kwargs = post.call_args
+        self.assertEqual(kwargs['json']['action'], 'BOOKING_CONFIRMATION')
+        self.assertEqual(kwargs['json']['to_email'], 'pat@example.com')
+        self.assertEqual(kwargs['headers'], {'Authorization': 'Bearer secret-token'})
+
+    def test_nothing_is_sent_before_commit(self, post):
+        # Without running the on_commit callbacks, no email may go out.
+        self.client.post(f'/api/appointments/book/{self.slot.id}/', {}, format='json')
+
+        post.assert_not_called()
+
+    def test_email_service_outage_does_not_fail_the_booking(self, post):
+        post.side_effect = requests.ConnectionError('email service down')
+
+        response = self.book()
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(Appointment.objects.filter(availability=self.slot, status='confirmed').exists())
+
+    def test_cancelling_sends_a_cancellation_email(self, post):
+        appointment_id = self.book().data['id']
+        post.reset_mock()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(f'/api/appointments/{appointment_id}/cancel/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(post.call_args.kwargs['json']['action'], 'APPOINTMENT_CANCELLED')
 
 
 class MedicalRecordAccessTests(TestCase):
@@ -95,7 +156,7 @@ class MedicalRecordAccessTests(TestCase):
         self.assertFalse(PatientRecordAccess.objects.exists())
 
 
-@mock.patch('appointments.views.send_booking_confirmation_email')
+@mock.patch('appointments.services.requests.post')  # no real calls to the email service
 class CancelAndRebookTests(TestCase):
     def setUp(self):
         user_model = get_user_model()
