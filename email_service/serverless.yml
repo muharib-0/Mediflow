@@ -4,22 +4,29 @@ frameworkVersion: '3'
 
 provider:
   name: aws
-  runtime: python3.9
+  runtime: python3.12   # python3.9 is past end of support on AWS Lambda
   region: us-east-1
   environment:
+    # Shared secret; Django sends it as `Authorization: Bearer <token>`.
+    # The handler refuses every request if this is empty.
+    EMAIL_SERVICE_TOKEN: ${env:EMAIL_SERVICE_TOKEN, ''}
     SMTP_HOST: ${env:SMTP_HOST, 'smtp.gmail.com'}
     SMTP_PORT: ${env:SMTP_PORT, '587'}
     SMTP_USER: ${env:SMTP_USER, ''}
     SMTP_PASSWORD: ${env:SMTP_PASSWORD, ''}
+    SMTP_FROM: ${env:SMTP_FROM, ''}
+    # true only for local `serverless offline`: log emails instead of sending
+    EMAIL_DRY_RUN: ${env:EMAIL_DRY_RUN, 'false'}
 
 functions:
   sendEmail:
     handler: handler.send_email
+    timeout: 15
     events:
       - http:
           path: email
           method: post
-          cors: true
+          # No `cors`: only the Django server calls this, never a browser.
 
 plugins:
   - serverless-offline
