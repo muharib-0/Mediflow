@@ -70,9 +70,25 @@ class DoctorProfile(models.Model):
         return self.is_verified and self.is_available
 
 
+class AvailabilityQuerySet(models.QuerySet):
+    """Time filters in the clinic's local time zone (settings.TIME_ZONE)."""
+
+    def not_started(self):
+        now = timezone.localtime()
+        return self.filter(models.Q(date__gt=now.date()) | models.Q(date=now.date(), start_time__gt=now.time()))
+
+    def not_ended(self):
+        now = timezone.localtime()
+        return self.filter(models.Q(date__gt=now.date()) | models.Q(date=now.date(), end_time__gt=now.time()))
+
+    def ended(self):
+        now = timezone.localtime()
+        return self.filter(models.Q(date__lt=now.date()) | models.Q(date=now.date(), end_time__lte=now.time()))
+
+
 class Availability(models.Model):
     """Time slots when doctors are available for appointments."""
-    
+
     doctor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -82,10 +98,12 @@ class Availability(models.Model):
     start_time = models.TimeField()
     end_time = models.TimeField()
     is_booked = models.BooleanField(default=False)
-    
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    
+
+    objects = AvailabilityQuerySet.as_manager()
+
     class Meta:
         db_table = 'availability_slots'
         verbose_name = 'Availability Slot'
@@ -105,7 +123,9 @@ class Availability(models.Model):
         
         # Date must be in the future (for new slots)
         if not self.pk:  # Only for new slots
-            today = timezone.now().date()
+            # localdate, not now().date(): between midnight and 05:30 IST the
+            # UTC date is still "yesterday", and the clinic runs on local time.
+            today = timezone.localdate()
             if self.date < today:
                 raise ValidationError('Cannot create slots in the past.')
         
@@ -134,15 +154,15 @@ class Availability(models.Model):
         (and, with the old CASCADE, the cancelled appointments with them).
         Appointment.availability is now on_delete=PROTECT, so excluding any
         slot that has appointments is required, not just safer.
+
+        Runs nightly from Celery Beat (doctors.tasks.cleanup_expired_slots),
+        never from a GET request. Returns the number of slots deleted.
         """
-        queryset = cls.objects.filter(is_booked=False, appointments__isnull=True)
+        queryset = cls.objects.ended().filter(is_booked=False, appointments__isnull=True)
         if doctor is not None:
             queryset = queryset.filter(doctor=doctor)
-        now = timezone.localtime()
-        queryset.filter(
-            models.Q(date__lt=now.date())
-            | models.Q(date=now.date(), end_time__lte=now.time())
-        ).delete()
+        deleted, _ = queryset.delete()
+        return deleted
 
     @property
     def is_in_future(self):

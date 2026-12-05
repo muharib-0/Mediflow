@@ -4,6 +4,8 @@ Django settings for HMS (Hospital Management System) project.
 
 import os
 from pathlib import Path
+
+from celery.schedules import crontab
 from dotenv import load_dotenv
 
 # Load environment variables
@@ -207,6 +209,13 @@ CELERY_TIMEZONE = TIME_ZONE
 # during local development. Tests always run eagerly (see TEST_RUNNER).
 CELERY_TASK_ALWAYS_EAGER = os.getenv('CELERY_TASK_ALWAYS_EAGER', 'false').lower() == 'true'
 CELERY_TASK_EAGER_PROPAGATES = True
+# Periodic jobs, run by `celery -A hms_project beat`.
+CELERY_BEAT_SCHEDULE = {
+    'cleanup-expired-slots': {
+        'task': 'doctors.tasks.cleanup_expired_slots',
+        'schedule': crontab(hour=3, minute=0),  # 03:00 in CELERY_TIMEZONE
+    },
+}
 
 TEST_RUNNER = 'hms_project.test_runner.EagerCeleryTestRunner'
 

@@ -168,17 +168,32 @@ class AvailabilityApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('non_field_errors', response.data)
 
-    def test_expired_slot_is_removed_from_database_when_listing_public_slots(self):
-        future_slot = Availability.objects.create(
+    def expired_slot(self):
+        slot = Availability.objects.create(
             doctor=self.doctor,
             date=self.date + timedelta(days=1),
             start_time='09:00',
             end_time='09:30',
         )
-        Availability.objects.filter(pk=future_slot.pk).update(date=self.date - timedelta(days=1))
+        Availability.objects.filter(pk=slot.pk).update(date=self.date - timedelta(days=1))
+        return slot
 
-        response = self.client.get('/api/doctors/availability/')
+    def test_listing_hides_expired_slots_without_deleting_anything(self):
+        # GET requests must not change data; cleanup is a scheduled task.
+        slot = self.expired_slot()
 
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(Availability.objects.filter(pk=future_slot.pk).exists())
-        self.assertNotIn('09:00', str(response.content))
+        public = self.client.get('/api/doctors/availability/')
+        own = self.client.get('/api/doctors/me/availability/')
+
+        self.assertEqual(public.status_code, 200)
+        self.assertNotIn(slot.id, [s['id'] for s in public.data['results']])
+        self.assertNotIn(slot.id, [s['id'] for s in own.data['results']])
+        self.assertTrue(Availability.objects.filter(pk=slot.pk).exists())
+
+    def test_nightly_cleanup_task_deletes_unused_expired_slots(self):
+        from .tasks import cleanup_expired_slots
+
+        slot = self.expired_slot()
+
+        self.assertEqual(cleanup_expired_slots(), 1)
+        self.assertFalse(Availability.objects.filter(pk=slot.pk).exists())

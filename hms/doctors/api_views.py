@@ -84,8 +84,7 @@ class DoctorDashboardView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
 
     def get(self, request):
-        Availability.delete_expired_slots(doctor=request.user)
-        today = timezone.now().date()
+        today = timezone.localdate()
         appointments = Appointment.objects.filter(
             availability__doctor=request.user,
             status='confirmed',
@@ -122,8 +121,8 @@ class MyAvailabilityListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
 
     def get_queryset(self):
-        Availability.delete_expired_slots(doctor=self.request.user)
-        return Availability.objects.filter(doctor=self.request.user)
+        # Slots that are still running or upcoming; past ones aren't actionable.
+        return Availability.objects.filter(doctor=self.request.user).not_ended()
 
     def perform_create(self, serializer):
         try:
@@ -189,7 +188,6 @@ class MyAvailabilityDetailView(generics.RetrieveDestroyAPIView):
     in_use_message = 'This slot has a booking or appointment history, so it cannot be deleted.'
 
     def get_queryset(self):
-        Availability.delete_expired_slots(doctor=self.request.user)
         return Availability.objects.filter(doctor=self.request.user)
 
     def destroy(self, request, *args, **kwargs):
@@ -213,18 +211,13 @@ class PublicAvailabilityListView(generics.ListAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        Availability.delete_expired_slots()
-        queryset = Availability.objects.filter(
+        # Only slots that are genuinely still bookable. This is a read: expired
+        # slots are filtered out here and deleted by the nightly cleanup task.
+        queryset = Availability.objects.not_started().filter(
             is_booked=False,
             doctor__doctor_profile__is_available=True,
             doctor__doctor_profile__is_verified=True,
         ).select_related('doctor', 'doctor__doctor_profile')
-        now = timezone.localtime()
-        # Date-only filtering exposed slots earlier today which then failed at
-        # booking time. Only return slots that are genuinely still bookable.
-        queryset = queryset.filter(
-            Q(date__gt=now.date()) | Q(date=now.date(), start_time__gt=now.time())
-        )
         doctor_id = self.request.query_params.get('doctor_id')
 
         if doctor_id:
