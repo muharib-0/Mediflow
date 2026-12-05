@@ -1,9 +1,8 @@
 """
 Role-based DRF permissions.
 
-Mirrors the logic already used by the @patient_required / @doctor_required
-view decorators in patients/views.py and doctors/views.py, so the two
-frontends (old templates, new API) enforce identical rules.
+These check the user's role. Ownership (which patient or doctor a record
+belongs to) is enforced by filtering querysets on request.user in each view.
 """
 from rest_framework.permissions import BasePermission
 
