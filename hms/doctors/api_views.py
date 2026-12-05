@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError
-from django.db.models import Q
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError, Q
 from django.utils import timezone
-from rest_framework import generics, permissions
+from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -177,10 +177,25 @@ class MyAvailabilityDetailView(generics.RetrieveDestroyAPIView):
     """GET/DELETE /api/doctors/me/availability/<id>/ for doctor-owned slots."""
     serializer_class = AvailabilitySerializer
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
+    in_use_message = 'This slot has a booking or appointment history, so it cannot be deleted.'
 
     def get_queryset(self):
         Availability.delete_expired_slots(doctor=self.request.user)
         return Availability.objects.filter(doctor=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        slot = self.get_object()  # 404 for another doctor's slot
+        with transaction.atomic():
+            # Same row lock the booking code takes, so a patient can't book
+            # this slot between the check below and the delete.
+            slot = Availability.objects.select_for_update().get(pk=slot.pk)
+            if slot.is_booked or slot.appointments.exists():
+                return Response({'detail': self.in_use_message}, status=status.HTTP_409_CONFLICT)
+            try:
+                slot.delete()
+            except ProtectedError:
+                return Response({'detail': self.in_use_message}, status=status.HTTP_409_CONFLICT)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PublicAvailabilityListView(generics.ListAPIView):
