@@ -8,11 +8,11 @@ plain boolean) if the frontend needs to know connection status.
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from patients.models import PatientProfile
-from doctors.models import DoctorProfile
-User = get_user_model()
 
+from doctors.models import DoctorProfile
+from patients.models import PatientProfile
+
+User = get_user_model()
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -75,29 +75,6 @@ class RegisterSerializer(serializers.ModelSerializer):
         password = validated_data.pop('password')
         user = User(**validated_data)
         user.set_password(password)
-        user.is_active = False
+        user.is_active = False  # activated by the email OTP (accounts/views.py)
         user.save()
         return user
-
-
-class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
-    """Custom JWT serializer to include user info in the token response."""
-
-    def validate(self, attrs):
-        data = super().validate(attrs)
-
-        user = self.user
-        user_data = UserSerializer(user).data
-
-        has_profile = False
-        if user.role == 'patient':
-            has_profile = PatientProfile.objects.filter(user=user).exists()
-        elif user.role == 'doctor':
-            has_profile = DoctorProfile.objects.filter(user=user).exists()
-
-        user_data['has_profile'] = has_profile
-        data['user'] = user_data
-        data['role'] = user.role
-        data['has_profile'] = has_profile
-
-        return data

@@ -38,6 +38,27 @@ class LoginPayloadTests(TestCase):
         self.assertEqual(response.json()['user']['role'], self.user.role)
 
 
+class HasProfileConsistencyTests(TestCase):
+    """Login and /me/ must agree on whether a doctor has finished setup."""
+
+    def test_placeholder_doctor_profile_is_not_a_finished_profile(self):
+        from doctors.models import DoctorProfile
+
+        doctor = get_user_model().objects.create_user(
+            email='doc@example.com', username='doc', password='StrongPass123!', role='doctor',
+        )
+        # Opening the setup page creates this placeholder before the form is saved.
+        DoctorProfile.objects.create(user=doctor, qualification='Not specified')
+        client = APIClient()
+
+        login = client.post(LOGIN_URL, {'email': 'doc@example.com', 'password': 'StrongPass123!'}, format='json')
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+        me = client.get('/api/accounts/me/')
+
+        self.assertFalse(login.data['user']['has_profile'])
+        self.assertFalse(me.data['has_profile'])
+
+
 class EmailVerificationTests(TestCase):
     def setUp(self):
         self.client = APIClient()
