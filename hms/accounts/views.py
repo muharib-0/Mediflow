@@ -2,11 +2,13 @@
 API views for accounts: register, JWT login (with user info attached),
 and the "who am I" endpoint the React app calls on load / after refresh.
 """
+import logging
 import secrets
 from datetime import timedelta
 
-from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
@@ -18,14 +20,27 @@ from .models import EmailVerification
 from .serializer import RegisterSerializer, UserSerializer
 from .tasks import send_verification_otp_email
 
+logger = logging.getLogger(__name__)
+User = get_user_model()
+
 OTP_LIFETIME = timedelta(minutes=10)
 RESEND_COOLDOWN = timedelta(seconds=60)
 MAX_OTP_ATTEMPTS = 5
 
 
+def _queue_otp_email(email, code):
+    try:
+        send_verification_otp_email.delay(email, code)
+    except Exception:
+        # The user can request a new code. Never let a broker outage turn a
+        # successful registration into a 500 after the account was committed.
+        logger.exception('Could not queue the verification email')
+
+
 def issue_otp(user, *, force=False):
+    """Create (or replace) the user's OTP and email it once the DB commit succeeds."""
     now = timezone.now()
-    verification = getattr(user, 'email_verification', None)
+    verification = EmailVerification.objects.filter(user=user).first()
     if verification and not force and now - verification.last_sent_at < RESEND_COOLDOWN:
         return False
 
@@ -39,12 +54,9 @@ def issue_otp(user, *, force=False):
             'last_sent_at': now,
         },
     )
-    try:
-        send_verification_otp_email.delay(user.email, code)
-    except Exception:
-        if not settings.DEBUG:
-            raise
-        send_verification_otp_email(user.email, code)
+    # Queue only after commit: otherwise the email can go out for a row that
+    # is later rolled back, or the worker can run before the row exists.
+    transaction.on_commit(lambda: _queue_otp_email(user.email, code))
     return True
 
 
@@ -56,8 +68,9 @@ class RegisterView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
-        issue_otp(user, force=True)
+        with transaction.atomic():
+            user = serializer.save()
+            issue_otp(user, force=True)
         return Response(
             {'user': UserSerializer(user).data, 'message': 'Verification code sent. Verify your email to activate your account.'},
             status=status.HTTP_201_CREATED,
@@ -67,6 +80,7 @@ class RegisterView(generics.CreateAPIView):
 class VerifyEmailOTPView(APIView):
     """POST /api/accounts/verify-email/ with {email, code}."""
     permission_classes = [permissions.AllowAny]
+    invalid_message = 'This code is invalid or has expired. Request a new code.'
 
     def post(self, request):
         email = str(request.data.get('email', '')).strip().lower()
@@ -74,38 +88,47 @@ class VerifyEmailOTPView(APIView):
         if not email or not code:
             return Response({'detail': 'Email and verification code are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        user = UserSerializer.Meta.model.objects.filter(email__iexact=email).first()
-        verification = getattr(user, 'email_verification', None) if user else None
-        now = timezone.now()
-        if not verification or verification.expires_at <= now:
-            return Response({'detail': 'This code is invalid or has expired. Request a new code.'}, status=status.HTTP_400_BAD_REQUEST)
-        if verification.attempts >= MAX_OTP_ATTEMPTS:
-            return Response({'detail': 'Too many incorrect attempts. Request a new code.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        with transaction.atomic():
+            # Lock the row so parallel guesses can't all pass the attempts check
+            # before any of them increments the counter.
+            verification = (
+                EmailVerification.objects.select_for_update()
+                .select_related('user')
+                .filter(user__email__iexact=email)
+                .first()
+            )
+            if not verification or verification.expires_at <= timezone.now():
+                return Response({'detail': self.invalid_message}, status=status.HTTP_400_BAD_REQUEST)
+            if verification.attempts >= MAX_OTP_ATTEMPTS:
+                return Response({'detail': 'Too many incorrect attempts. Request a new code.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        verification.attempts += 1
-        verification.save(update_fields=['attempts'])
-        if not check_password(code, verification.code_hash):
-            return Response({'detail': 'This code is invalid or has expired.'}, status=status.HTTP_400_BAD_REQUEST)
+            verification.attempts += 1
+            verification.save(update_fields=['attempts'])
+            if not check_password(code, verification.code_hash):
+                return Response({'detail': self.invalid_message}, status=status.HTTP_400_BAD_REQUEST)
 
-        user.email_verified = True
-        user.is_active = True
-        user.save(update_fields=['email_verified', 'is_active'])
-        verification.delete()
+            user = verification.user
+            user.email_verified = True
+            user.is_active = True
+            user.save(update_fields=['email_verified', 'is_active'])
+            verification.delete()
         return Response({'message': 'Email verified. You can now log in.'})
 
 
 class ResendEmailOTPView(APIView):
     """POST /api/accounts/resend-verification/ with {email}."""
     permission_classes = [permissions.AllowAny]
+    generic_message = 'If verification is needed, a code will be sent shortly.'
 
     def post(self, request):
         email = str(request.data.get('email', '')).strip().lower()
-        user = UserSerializer.Meta.model.objects.filter(email__iexact=email, email_verified=False).first()
+        user = User.objects.filter(email__iexact=email, email_verified=False).first()
         if not user:
-            return Response({'message': 'If verification is needed, a code will be sent shortly.'})
+            # Same answer whether or not the account exists (no email enumeration).
+            return Response({'message': self.generic_message})
         if not issue_otp(user):
             return Response({'detail': 'Please wait one minute before requesting another code.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-        return Response({'message': 'If verification is needed, a code will be sent shortly.'})
+        return Response({'message': self.generic_message})
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):

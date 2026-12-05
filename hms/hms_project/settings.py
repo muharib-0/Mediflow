@@ -198,6 +198,12 @@ CELERY_TASK_SERIALIZER = 'json'
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
+# Set CELERY_TASK_ALWAYS_EAGER=true to run tasks inline (no Redis/worker needed)
+# during local development. Tests always run eagerly (see TEST_RUNNER).
+CELERY_TASK_ALWAYS_EAGER = os.getenv('CELERY_TASK_ALWAYS_EAGER', 'false').lower() == 'true'
+CELERY_TASK_EAGER_PROPAGATES = True
+
+TEST_RUNNER = 'hms_project.test_runner.EagerCeleryTestRunner'
 
 # Messages settings
 from django.contrib.messages import constants as messages
