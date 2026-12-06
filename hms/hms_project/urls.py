@@ -6,14 +6,18 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 
+from doctors.api_views import DepartmentListView
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     # JSON API for the React frontend
     path('api/accounts/', include('accounts.urls')),
+    path('api/departments/', DepartmentListView.as_view(), name='department-list'),
     path('api/doctors/', include('doctors.urls')),
     path('api/patients/', include('patients.urls')),
     path('api/appointments/', include('appointments.urls')),
     path('api/calendar/', include('calendar_integration.urls')),
+    path('api/manage/', include('clinic.urls')),  # clinic admin portal
 ]
 
 # Serve media files in development

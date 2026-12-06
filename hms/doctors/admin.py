@@ -1,16 +1,24 @@
 from django.contrib import admin, messages
 from django.utils import timezone
 
-from .models import Availability, DoctorProfile
+from .models import Availability, Department, DoctorProfile
+
+
+@admin.register(Department)
+class DepartmentAdmin(admin.ModelAdmin):
+    list_display = ('code', 'name', 'patient_label', 'location', 'is_active', 'display_order')
+    list_filter = ('is_active',)
+    search_fields = ('name', 'code', 'patient_label')
+    prepopulated_fields = {'slug': ('name',)}
 
 
 @admin.register(DoctorProfile)
 class DoctorProfileAdmin(admin.ModelAdmin):
-    list_display = ('full_name', 'email', 'specialization', 'qualification', 'is_verified', 'is_available')
-    list_filter = ('is_verified', 'is_available', 'specialization')
+    list_display = ('full_name', 'email', 'department', 'qualification', 'is_verified', 'is_available')
+    list_filter = ('is_verified', 'is_available', 'department')
     search_fields = ('user__first_name', 'user__last_name', 'user__email', 'qualification')
     readonly_fields = ('verified_at',)
-    list_select_related = ('user',)
+    list_select_related = ('user', 'department')
     actions = ('approve_doctors', 'revoke_approval')
 
     @admin.display(description='Email')

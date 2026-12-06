@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     'patients.apps.PatientsConfig',
     'appointments.apps.AppointmentsConfig',
     'calendar_integration.apps.CalendarIntegrationConfig',
+    'clinic.apps.ClinicConfig',
 ]
 
 MIDDLEWARE = [

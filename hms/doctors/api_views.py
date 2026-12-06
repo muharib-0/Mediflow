@@ -12,15 +12,24 @@ from rest_framework.views import APIView
 from accounts.permissions import IsDoctor
 from appointments.models import Appointment
 from appointments.serializers import AppointmentSerializer
-from .models import Availability, DoctorProfile
+from .models import Availability, Department, DoctorProfile
 from .serializers import (
-    AvailabilitySerializer, BulkAvailabilitySerializer, DoctorProfileSerializer, PublicDoctorProfileSerializer,
+    AvailabilitySerializer, BulkAvailabilitySerializer, DepartmentSerializer, DoctorProfileSerializer,
+    PublicDoctorProfileSerializer,
 )
 
 
 def bookable_doctors():
     """Doctors patients may see and book: approved by staff and accepting patients."""
-    return DoctorProfile.objects.filter(is_verified=True, is_available=True).select_related('user')
+    return DoctorProfile.objects.filter(is_verified=True, is_available=True).select_related('user', 'department')
+
+
+class DepartmentListView(generics.ListAPIView):
+    """GET /api/departments/ -- the clinic's active departments (small list, not paginated)."""
+    serializer_class = DepartmentSerializer
+    permission_classes = [permissions.AllowAny]
+    pagination_class = None
+    queryset = Department.objects.filter(is_active=True)
 
 
 class DoctorListView(generics.ListAPIView):
@@ -35,11 +44,11 @@ class DoctorListView(generics.ListAPIView):
 
     def get_queryset(self):
         queryset = bookable_doctors()
-        specialization = self.request.query_params.get('specialization')
+        department = self.request.query_params.get('department')  # department slug
         search = self.request.query_params.get('search')
 
-        if specialization:
-            queryset = queryset.filter(specialization=specialization)
+        if department:
+            queryset = queryset.filter(department__slug=department, department__is_active=True)
 
         if search:
             queryset = queryset.filter(
@@ -47,6 +56,8 @@ class DoctorListView(generics.ListAPIView):
                 | Q(user__last_name__icontains=search)
                 | Q(qualification__icontains=search)
                 | Q(bio__icontains=search)
+                | Q(department__name__icontains=search)
+                | Q(department__patient_label__icontains=search)  # "skin" finds Dermatology
             )
 
         return queryset.order_by('user__first_name', 'user__last_name', 'id')

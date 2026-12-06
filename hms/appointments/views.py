@@ -97,7 +97,10 @@ class MyAppointmentsView(generics.ListAPIView):
         user = self.request.user
         # Chronological: the model's default ordering is by booking time, which
         # put a newly booked earlier visit below later ones.
-        base = Appointment.objects.select_related('patient', 'availability', 'availability__doctor').order_by(
+        base = Appointment.objects.select_related(
+            'patient', 'availability', 'availability__doctor',
+            'availability__doctor__doctor_profile__department', 'prescription',
+        ).order_by(
             'availability__date', 'availability__start_time',
         )
         if user.is_doctor:

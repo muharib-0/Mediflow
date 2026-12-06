@@ -2,6 +2,7 @@ from datetime import date
 
 from rest_framework import serializers
 
+from doctors.serializers import DepartmentSerializer
 from .models import Appointment, AppointmentPrescription
 from patients.models import PatientProfile
 
@@ -42,19 +43,32 @@ class AppointmentSerializer(serializers.ModelSerializer):
     start_time = serializers.TimeField(read_only=True)
     end_time = serializers.TimeField(read_only=True)
     prescription = serializers.SerializerMethodField()
+    department = serializers.SerializerMethodField()
+    room = serializers.SerializerMethodField()
 
     class Meta:
         model = Appointment
         fields = [
             'id', 'status', 'reason', 'notes',
             'doctor_name', 'patient_name', 'date', 'start_time', 'end_time',
-            'prescription',
+            'department', 'room', 'prescription',
             'created_at', 'cancelled_at',
         ]
         read_only_fields = fields
 
     def get_doctor_name(self, obj):
         return f"Dr. {obj.doctor.get_full_name()}"
+
+    def _doctor_profile(self, obj):
+        return getattr(obj.availability.doctor, 'doctor_profile', None)
+
+    def get_department(self, obj):
+        profile = self._doctor_profile(obj)
+        return DepartmentSerializer(profile.department).data if profile and profile.department_id else None
+
+    def get_room(self, obj):
+        profile = self._doctor_profile(obj)
+        return profile.room if profile else ''
 
     def get_prescription(self, obj):
         prescription = getattr(obj, 'prescription', None)

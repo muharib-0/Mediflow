@@ -1,9 +1,17 @@
 """
 Custom User model for HMS with role-based authentication.
 """
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, UserManager
 from django.conf import settings
 from django.db import models
+
+
+class MediflowUserManager(UserManager):
+    def create_superuser(self, username, email=None, password=None, **extra_fields):
+        # `createsuperuser` accounts run the clinic, so they get the admin role
+        # (the React app routes by role; the default 'patient' was wrong).
+        extra_fields.setdefault('role', 'admin')
+        return super().create_superuser(username, email, password, **extra_fields)
 
 
 class User(AbstractUser):
@@ -35,6 +43,8 @@ class User(AbstractUser):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
+    objects = MediflowUserManager()
+
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username']
     
@@ -53,6 +63,10 @@ class User(AbstractUser):
     @property
     def is_patient(self):
         return self.role == self.Role.PATIENT
+
+    @property
+    def is_clinic_admin(self):
+        return self.role == self.Role.ADMIN or self.is_staff
     
     @property
     def has_google_calendar_connected(self):

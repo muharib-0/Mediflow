@@ -1,42 +1,79 @@
 """
-Models for doctor profiles and availability slots.
+Models for departments, doctor profiles and availability slots.
 """
 from datetime import datetime
 
-from django.db import models
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
+from django.db import models
 from django.utils import timezone
+
+
+def _relative_luminance(hex_color):
+    """WCAG relative luminance of a #RRGGBB colour."""
+    channels = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def validate_code_colour(value):
+    """Department codes are drawn as white text on this colour, so it must be dark enough to read.
+
+    WCAG asks for a 4.5:1 contrast ratio for normal text; white has luminance 1.
+    """
+    contrast = 1.05 / (_relative_luminance(value) + 0.05)
+    if contrast < 4.5:
+        raise ValidationError(
+            'This colour is too light for the white department code on it. Pick a darker shade.'
+        )
+
+
+class Department(models.Model):
+    """A clinical department, configured by the clinic's admins (not hard-coded).
+
+    The code and colour work like the coloured lines on a hospital floor: the
+    same badge appears in search, on the doctor's card and on the appointment.
+    """
+
+    name = models.CharField(max_length=80, unique=True)  # "Dermatology"
+    slug = models.SlugField(max_length=80, unique=True)  # used in URLs and filters
+    code = models.CharField(
+        max_length=4, unique=True,
+        validators=[RegexValidator(r'^[A-Z]{2,4}$', 'Use 2 to 4 capital letters, e.g. DRM.')],
+    )
+    color = models.CharField(
+        max_length=7,
+        validators=[RegexValidator(r'^#[0-9a-fA-F]{6}$', 'Use a hex colour like #1d5fd0.'), validate_code_colour],
+    )
+    # What patients call it, so they can search in their own words ("Skin & hair").
+    patient_label = models.CharField(max_length=80, blank=True)
+    location = models.CharField(max_length=120, blank=True)  # "Block B · Floor 2"
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'departments'
+        ordering = ['display_order', 'name']
+
+    def __str__(self):
+        return f'{self.code} · {self.name}'
 
 
 class DoctorProfile(models.Model):
     """Extended profile for doctor users."""
-    
-    SPECIALIZATION_CHOICES = [
-        ('general', 'General Physician'),
-        ('cardiology', 'Cardiology'),
-        ('dermatology', 'Dermatology'),
-        ('neurology', 'Neurology'),
-        ('orthopedics', 'Orthopedics'),
-        ('pediatrics', 'Pediatrics'),
-        ('psychiatry', 'Psychiatry'),
-        ('gynecology', 'Gynecology'),
-        ('ophthalmology', 'Ophthalmology'),
-        ('ent', 'ENT (Ear, Nose, Throat)'),
-        ('dentistry', 'Dentistry'),
-        ('other', 'Other'),
-    ]
-    
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name='doctor_profile'
     )
-    specialization = models.CharField(
-        max_length=50,
-        choices=SPECIALIZATION_CHOICES,
-        default='general'
+    # PROTECT: a department with doctors can't be deleted; admins deactivate it instead.
+    department = models.ForeignKey(
+        Department, on_delete=models.PROTECT, null=True, blank=True, related_name='doctors',
     )
+    room = models.CharField(max_length=40, blank=True)  # "Room 214"
     qualification = models.CharField(max_length=200)
     experience_years = models.PositiveIntegerField(default=0)
     bio = models.TextField(blank=True)
@@ -47,8 +84,8 @@ class DoctorProfile(models.Model):
     )
     is_available = models.BooleanField(default=True)
     # Anyone can sign up with role=doctor, so a doctor is hidden from patients
-    # and can't be booked until a staff member checks their credentials and
-    # approves them in the Django admin. Doctors can't change this themselves.
+    # and can't be booked until a clinic admin checks their credentials and
+    # approves them in the admin portal. Doctors can't change this themselves.
     is_verified = models.BooleanField(default=False)
     verified_at = models.DateTimeField(null=True, blank=True)
 
@@ -58,7 +95,8 @@ class DoctorProfile(models.Model):
         verbose_name_plural = 'Doctor Profiles'
 
     def __str__(self):
-        return f"Dr. {self.user.get_full_name()} - {self.get_specialization_display()}"
+        department = self.department.name if self.department_id else 'No department'
+        return f"Dr. {self.user.get_full_name()} - {department}"
 
     @property
     def full_name(self):

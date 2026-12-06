@@ -2,7 +2,16 @@ from rest_framework import serializers
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 
-from .models import Availability, DoctorProfile
+from .models import Availability, Department, DoctorProfile
+
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    """Public department details: everything needed to draw the colour-coded badge."""
+
+    class Meta:
+        model = Department
+        fields = ['id', 'name', 'slug', 'code', 'color', 'patient_label', 'location', 'description']
+        read_only_fields = fields
 
 
 class PublicDoctorProfileSerializer(serializers.ModelSerializer):
@@ -15,6 +24,7 @@ class PublicDoctorProfileSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
     first_name = serializers.CharField(source='user.first_name', read_only=True)
     last_name = serializers.CharField(source='user.last_name', read_only=True)
+    department = DepartmentSerializer(read_only=True)
 
     class Meta:
         model = DoctorProfile
@@ -24,7 +34,8 @@ class PublicDoctorProfileSerializer(serializers.ModelSerializer):
             'first_name',
             'last_name',
             'full_name',
-            'specialization',
+            'department',
+            'room',
             'qualification',
             'experience_years',
             'bio',
@@ -41,6 +52,12 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source='user.email', read_only=True)
     first_name = serializers.CharField(source='user.first_name', read_only=True)
     last_name = serializers.CharField(source='user.last_name', read_only=True)
+    department = DepartmentSerializer(read_only=True)
+    # Doctors pick from the clinic's active departments; admins manage the list.
+    department_id = serializers.PrimaryKeyRelatedField(
+        source='department', queryset=Department.objects.filter(is_active=True),
+        write_only=True, required=False, allow_null=True,
+    )
 
     class Meta:
         model = DoctorProfile
@@ -51,7 +68,9 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
             'first_name',
             'last_name',
             'full_name',
-            'specialization',
+            'department',
+            'department_id',
+            'room',
             'qualification',
             'experience_years',
             'bio',

@@ -21,6 +21,13 @@ class IsDoctor(BasePermission):
         return bool(request.user and request.user.is_authenticated and request.user.is_doctor)
 
 
+class IsClinicAdmin(BasePermission):
+    message = 'This area is for clinic administrators.'
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and request.user.is_clinic_admin)
+
+
 class IsAppointmentOwner(BasePermission):
     """Object-level check: the requesting patient owns this appointment,
     or the requesting doctor owns the underlying availability slot."""
