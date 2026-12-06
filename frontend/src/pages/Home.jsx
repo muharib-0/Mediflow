@@ -106,23 +106,23 @@ export default function Home() {
 
       <section className="grid gap-6 rounded-[2rem] border border-emerald-100 bg-white p-6 shadow-sm lg:grid-cols-[1fr_0.9fr] lg:p-8">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-[0.22em] text-emerald-600">Why this main page matters</p>
-          <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-950">The original flow was missing its starting point.</h2>
+          <p className="text-sm font-semibold uppercase tracking-[0.22em] text-emerald-600">Safe by design</p>
+          <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-950">Trusted doctors, protected records.</h2>
           <p className="mt-4 text-slate-600">
-            Your React mock already defined registration, login, profile creation, dashboard, chatbot, and doctor search.
-            The missing piece was a homepage that explains the journey and gives users a clear way in.
+            Every doctor is approved by the clinic before patients can find them, and a patient&apos;s medical
+            records are only visible to the doctor treating them. Every view is logged.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-[1.5rem] bg-slate-50 p-5">
             <ShieldCheck className="text-emerald-600" size={22} />
-            <h3 className="mt-3 font-bold text-slate-950">Clear entry point</h3>
-            <p className="mt-2 text-sm text-slate-600">Patients and doctors both know where to begin instead of landing straight on search.</p>
+            <h3 className="mt-3 font-bold text-slate-950">Verified doctors</h3>
+            <p className="mt-2 text-sm text-slate-600">Doctors appear in search only after the clinic has checked their credentials.</p>
           </div>
           <div className="rounded-[1.5rem] bg-slate-50 p-5">
             <Calendar className="text-emerald-600" size={22} />
-            <h3 className="mt-3 font-bold text-slate-950">Better onboarding</h3>
-            <p className="mt-2 text-sm text-slate-600">The homepage sets expectations for the profile and booking journey ahead.</p>
+            <h3 className="mt-3 font-bold text-slate-950">No double-booking</h3>
+            <p className="mt-2 text-sm text-slate-600">Each slot is locked while it&apos;s being booked, so two patients can never get the same time.</p>
           </div>
         </div>
       </section>

@@ -95,7 +95,11 @@ class MyAppointmentsView(generics.ListAPIView):
 
     def get_queryset(self):
         user = self.request.user
-        base = Appointment.objects.select_related('patient', 'availability', 'availability__doctor')
+        # Chronological: the model's default ordering is by booking time, which
+        # put a newly booked earlier visit below later ones.
+        base = Appointment.objects.select_related('patient', 'availability', 'availability__doctor').order_by(
+            'availability__date', 'availability__start_time',
+        )
         if user.is_doctor:
             return base.filter(availability__doctor=user)
         return base.filter(patient=user)

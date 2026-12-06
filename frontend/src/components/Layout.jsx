@@ -9,7 +9,7 @@ const navLinkClass = ({ isActive }) =>
   }`;
 
 export default function Layout() {
-  const { user, logout } = useAuth();
+  const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
 
   async function handleLogout() {
@@ -50,11 +50,6 @@ export default function Layout() {
                 Symptom Checker
               </NavLink>
             )}
-            {/* {user?.role === 'patient' && (
-              <NavLink to="/profile/setup" className={navLinkClass}>
-                Profile Setup
-              </NavLink>
-            )} */}
             {user && (
               <NavLink to="/appointments" className={navLinkClass}>
                 Appointments
@@ -76,7 +71,7 @@ export default function Layout() {
                 </NavLink>
               </>
             )}
-            {!user ? (
+            {loading ? null : !user ? (
               <>
                 <NavLink to="/login" className={navLinkClass}>
                   Login

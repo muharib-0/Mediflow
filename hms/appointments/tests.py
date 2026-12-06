@@ -531,3 +531,19 @@ class AppointmentLifecycleTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(AppointmentPrescription.objects.get().diagnosis, 'Flu')
+
+    def test_my_appointments_are_in_time_order(self):
+        later = Availability.objects.create(
+            doctor=self.doctor, date=timezone.localdate() + timedelta(days=9), start_time='09:00', end_time='09:30',
+        )
+        earlier = Availability.objects.create(
+            doctor=self.doctor, date=timezone.localdate() + timedelta(days=8), start_time='09:00', end_time='09:30',
+        )
+        Appointment.objects.create(patient=self.patient, availability=later)    # booked first
+        Appointment.objects.create(patient=self.patient, availability=earlier)  # booked second
+        self.client.force_authenticate(self.patient)
+
+        dates = [a['date'] for a in self.client.get('/api/appointments/mine/').data['results']]
+
+        self.assertEqual(dates, sorted(dates))
+

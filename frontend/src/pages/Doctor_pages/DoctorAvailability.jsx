@@ -3,6 +3,7 @@ import { api, getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
 import { getErrorMessage } from '../../utils/errors';
+import { formatDate, formatTimeRange } from '../../utils/format';
 
 const emptySlot = { date: '', start_time: '', end_time: '' };
 const emptyBulkSlot = { date: '', start_time: '', end_time: '', slot_duration: '30' };
@@ -153,7 +154,7 @@ export default function DoctorAvailability() {
                 <div key={slot.id} className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
                   <div>
                     <p className="font-semibold">
-                      {slot.date} • {slot.start_time} – {slot.end_time}
+                      {formatDate(slot.date)} • {formatTimeRange(slot.start_time, slot.end_time)}
                     </p>
                     <p className="text-sm text-slate-600">{slot.is_booked ? 'Booked' : 'Open'}</p>
                   </div>

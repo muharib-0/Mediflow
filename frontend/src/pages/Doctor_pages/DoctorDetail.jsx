@@ -6,6 +6,7 @@ import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../utils/errors';
+import { formatDate, formatTimeRange } from '../../utils/format';
 
 function displaySpecialization(value) {
   return value?.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -131,8 +132,8 @@ export default function DoctorDetail() {
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             {slots.map((slot) => (
               <article key={slot.id} className="rounded-xl border border-slate-200 p-4">
-                <p className="flex items-center gap-2 font-semibold text-slate-900"><CalendarDays size={17} className="text-sky-700" /> {slot.date}</p>
-                <p className="mt-2 flex items-center gap-2 text-sm text-slate-600"><Clock size={16} /> {slot.start_time} – {slot.end_time}</p>
+                <p className="flex items-center gap-2 font-semibold text-slate-900"><CalendarDays size={17} className="text-sky-700" /> {formatDate(slot.date)}</p>
+                <p className="mt-2 flex items-center gap-2 text-sm text-slate-600"><Clock size={16} /> {formatTimeRange(slot.start_time, slot.end_time)}</p>
                 <button className="btn-primary mt-4 w-full" onClick={() => beginBooking(slot)}>Book this slot</button>
               </article>
             ))}
@@ -146,7 +147,7 @@ export default function DoctorDetail() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
           <form onSubmit={bookSelectedSlot} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <h2 className="text-xl font-bold">Confirm appointment</h2>
-            <p className="mt-2 text-sm text-slate-600">{selectedSlot.date} · {selectedSlot.start_time} – {selectedSlot.end_time}</p>
+            <p className="mt-2 text-sm text-slate-600">{formatDate(selectedSlot.date)} · {formatTimeRange(selectedSlot.start_time, selectedSlot.end_time)}</p>
             <label className="mt-5 block">
               <span className="mb-1 block text-sm font-medium">Reason for visit <span className="text-slate-400">(optional)</span></span>
               <textarea className="field min-h-24" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Briefly describe what you need help with" />

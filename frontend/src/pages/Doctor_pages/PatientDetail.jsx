@@ -5,6 +5,7 @@ import { api } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
 import { getErrorMessage } from '../../utils/errors';
+import { formatDate, formatTimeRange } from '../../utils/format';
 
 function ValueList({ values, empty = 'None reported' }) {
   return values?.length ? <p>{values.join(', ')}</p> : <p className="text-slate-500">{empty}</p>;
@@ -27,7 +28,9 @@ export default function PatientDetail() {
         setHistory(historyResponse.data.history || []);
       })
       .catch((err) => {
-        setError(getErrorMessage(err, 'Could not load this patient’s details.'));
+        setError(err.response?.status === 404
+          ? 'This appointment isn’t available. It may have been cancelled, or it isn’t booked with you.'
+          : getErrorMessage(err, 'Could not load this patient’s details.'));
       })
       .finally(() => {
         setLoading(false);
@@ -67,7 +70,7 @@ export default function PatientDetail() {
               <div key={visit.appointment_id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex flex-col gap-2 pb-2 md:flex-row md:items-center md:justify-between">
                   <div>
-                    <p className="font-semibold text-slate-800">{visit.date} • {visit.start_time} - {visit.end_time}</p>
+                    <p className="font-semibold text-slate-800">{formatDate(visit.date)} • {formatTimeRange(visit.start_time, visit.end_time)}</p>
                     <p className="text-sm text-slate-600">{visit.reason || 'Consultation visit'}</p>
                   </div>
                   <span className="rounded-full bg-slate-200 px-2 py-1 text-xs font-medium capitalize text-slate-700">

@@ -5,6 +5,7 @@ import { getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
 import { getErrorMessage } from '../../utils/errors';
+import { formatDate, formatTimeRange } from '../../utils/format';
 
 const statusOptions = [
   ['all', 'All statuses'],
@@ -95,8 +96,8 @@ export default function PatientHistory() {
                     </span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
-                    <span className="inline-flex items-center gap-1"><CalendarDays size={15} /> {visit.date}</span>
-                    <span className="inline-flex items-center gap-1"><Clock3 size={15} /> {visit.start_time} - {visit.end_time}</span>
+                    <span className="inline-flex items-center gap-1"><CalendarDays size={15} /> {formatDate(visit.date)}</span>
+                    <span className="inline-flex items-center gap-1"><Clock3 size={15} /> {formatTimeRange(visit.start_time, visit.end_time)}</span>
                   </div>
                 </div>
                 <Link className="btn-secondary inline-flex items-center justify-center gap-2" to={`/doctor/appointments/${visit.id}/patient`}>

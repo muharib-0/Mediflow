@@ -3,7 +3,8 @@ import {
   Stethoscope, Calendar, Clock, Edit, X, Save, 
   Users, CheckCircle, XCircle, Award 
 } from 'lucide-react';
-import { api } from '../../api/client'; 
+import { api } from '../../api/client';
+import { formatDate, formatTimeRange } from '../../utils/format';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -35,7 +36,7 @@ export default function DoctorDashboard() {
       // Pre-fill the edit form with your exact serializer fields
       setEditFormData({
         specialization: profileRes.data.specialization || 'general',
-        qualification: profileRes.data.qualification || '',
+        qualification: profileRes.data.qualification === 'Not specified' ? '' : (profileRes.data.qualification || ''),
         experience_years: profileRes.data.experience_years || 0,
         consultation_fee: profileRes.data.consultation_fee || 0,
         bio: profileRes.data.bio || '',
@@ -129,7 +130,11 @@ export default function DoctorDashboard() {
                 <h1 className="text-3xl font-bold text-gray-900">
                   {profile.full_name || `Dr. ${profile.first_name} ${profile.last_name}`}
                 </h1>
-                {profile.is_available ? (
+                {!profile.is_verified ? (
+                  <span className="flex items-center gap-1 bg-amber-100 text-amber-800 px-2 py-1 rounded-full text-xs font-bold">
+                    Pending approval
+                  </span>
+                ) : profile.is_available ? (
                   <span className="flex items-center gap-1 bg-green-100 text-green-700 px-2 py-1 rounded-full text-xs font-bold">
                     <CheckCircle size={12} /> Accepting Patients
                   </span>
@@ -139,7 +144,7 @@ export default function DoctorDashboard() {
                   </span>
                 )}
               </div>
-              <p className="text-gray-500 mb-6 capitalize">{profile.specialization.replace('_', ' ')} | {profile.email}</p>
+              <p className="text-gray-500 mb-6"><span className="capitalize">{profile.specialization.replace('_', ' ')}</span> | {profile.email}</p>
 
               {!profile.is_verified && (
                 <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -164,7 +169,7 @@ export default function DoctorDashboard() {
                     </div>
                     <div>
                       <label className="text-xs font-semibold text-gray-500 uppercase">Qualification</label>
-                      <input type="text" name="qualification" value={editFormData.qualification} onChange={handleEditChange} required className="w-full p-2 mt-1 border rounded" />
+                      <input type="text" name="qualification" value={editFormData.qualification} onChange={handleEditChange} required placeholder="e.g. MBBS, MD (Dermatology)" className="w-full p-2 mt-1 border rounded" />
                     </div>
                     <div>
                       <label className="text-xs font-semibold text-gray-500 uppercase">Experience (Years)</label>
@@ -289,7 +294,7 @@ export default function DoctorDashboard() {
                 <div key={appointment.id} className="flex flex-col justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 p-4 sm:flex-row sm:items-center">
                   <div>
                     <p className="font-semibold text-gray-900">{appointment.patient_name}</p>
-                    <p className="text-sm text-gray-600">{appointment.date} · {appointment.start_time} – {appointment.end_time}</p>
+                    <p className="text-sm text-gray-600">{formatDate(appointment.date)} · {formatTimeRange(appointment.start_time, appointment.end_time)}</p>
                     {appointment.reason && <p className="mt-1 text-sm text-gray-600">Reason: {appointment.reason}</p>}
                   </div>
                   <Link className="text-sm font-medium text-blue-600 hover:underline" to={`/doctor/appointments/${appointment.id}/patient`}>

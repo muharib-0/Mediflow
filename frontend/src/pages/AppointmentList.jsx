@@ -5,6 +5,7 @@ import Alert from '../components/Alert';
 import PageHeader from '../components/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../utils/errors';
+import { formatDate, formatTimeRange, isToday, slotStart } from '../utils/format';
 
 export default function AppointmentList() {
   const { user } = useAuth();
@@ -56,13 +57,12 @@ export default function AppointmentList() {
     }
   }
 
-  // Mirrors the backend's is_in_future check (appointment date + end_time
-  // vs now) so the mark-completed/no-show buttons only appear once a slot
-  // has actually passed — the API is still the source of truth and will
-  // reject the call anyway if the clocks disagree.
-  function hasPassed(appointment) {
-    const endsAt = new Date(`${appointment.date}T${appointment.end_time}`);
-    return endsAt <= new Date();
+  // The buttons mirror the server's rules (Appointment.ALLOWED_TRANSITIONS and
+  // transition_error): check-in/start only on the day, completed/no-show only
+  // after the start time. The API still enforces them; this just avoids
+  // offering buttons that can only fail.
+  function hasStarted(appointment) {
+    return slotStart(appointment) <= new Date();
   }
 
   async function markStatus(appointmentId, status) {
@@ -94,28 +94,53 @@ export default function AppointmentList() {
   }
 
   function getDoctorActions(appointment) {
+    const today = isToday(appointment.date);
+    const started = hasStarted(appointment);
+
     if (appointment.status === 'confirmed') {
       return [
-        { status: 'checked_in', label: 'Check in' },
-        { status: 'in_progress', label: 'Start consultation' },
+        ...(today ? [{ status: 'checked_in', label: 'Check in' }] : []),
+        ...(today ? [{ status: 'in_progress', label: 'Start consultation' }] : []),
+        // The patient never arrived.
+        ...(started ? [{ status: 'no_show', label: 'Mark no-show' }] : []),
       ];
     }
-
     if (appointment.status === 'checked_in') {
-      return [{ status: 'in_progress', label: 'Start consultation' }];
-    }
-
-    if (appointment.status === 'in_progress') {
       return [
-        ...(hasPassed(appointment) ? [{ status: 'completed', label: 'Mark completed' }] : []),
-        ...(hasPassed(appointment) ? [{ status: 'no_show', label: 'Mark no-show' }] : []),
+        ...(today ? [{ status: 'in_progress', label: 'Start consultation' }] : []),
+        ...(started ? [{ status: 'completed', label: 'Mark completed' }] : []),
       ];
     }
-
+    if (appointment.status === 'in_progress') {
+      return started ? [{ status: 'completed', label: 'Mark completed' }] : [];
+    }
     return [];
   }
 
-  async function submitPrescription(appointmentId) {
+  // Opening an existing prescription pre-fills the form, so saving an edit
+  // doesn't overwrite it with blanks.
+  function togglePrescription(appointment) {
+    if (expandedId === appointment.id) {
+      setExpandedId(null);
+      return;
+    }
+    const rx = appointment.prescription;
+    if (rx && !prescriptionDrafts[appointment.id]) {
+      setPrescriptionDrafts((prev) => ({
+        ...prev,
+        [appointment.id]: {
+          diagnosis: rx.diagnosis || '',
+          notes: rx.notes || '',
+          medications: (rx.medications || [])
+            .map((m) => [m.name, m.dosage, m.frequency, m.duration, m.instructions].join(' | '))
+            .join('\n'),
+        },
+      }));
+    }
+    setExpandedId(appointment.id);
+  }
+
+  async function submitPrescription(appointmentId, isUpdate) {
     setError('');
     setMessage('');
     setPrescribingId(appointmentId);
@@ -140,13 +165,14 @@ export default function AppointmentList() {
         };
       }).filter((item) => item.name || item.dosage || item.frequency);
 
-      await api.post(`/api/appointments/${appointmentId}/prescription/`, {
+      // POST creates the prescription; PUT corrects an existing one.
+      await api[isUpdate ? 'put' : 'post'](`/api/appointments/${appointmentId}/prescription/`, {
         diagnosis: draft.diagnosis || '',
         notes: draft.notes || '',
         medications,
       });
 
-      setMessage('Prescription saved successfully.');
+      setMessage(isUpdate ? 'Prescription updated.' : 'Prescription saved.');
       setExpandedId(null);
       await loadAppointments();
     } catch (err) {
@@ -188,18 +214,18 @@ export default function AppointmentList() {
                       </span>
                     </div>
                     <p className="mt-1 text-sm text-slate-600">
-                      {appointment.date} • {appointment.start_time} – {appointment.end_time}
+                      {formatDate(appointment.date)} • {formatTimeRange(appointment.start_time, appointment.end_time)}
                       {appointment.reason && <> • {appointment.reason}</>}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    {appointment.status === 'confirmed' && (
+                    {appointment.status === 'confirmed' && !hasStarted(appointment) && (
                       <button className="btn-secondary text-red-700" onClick={() => cancelAppointment(appointment.id)}>
                         Cancel
                       </button>
                     )}
-                    {user.role === 'doctor' && (
+                    {user.role === 'doctor' && appointment.status !== 'cancelled' && (
                       <Link className="btn-secondary" to={`/doctor/appointments/${appointment.id}/patient`}>
                         View patient details
                       </Link>
@@ -207,7 +233,7 @@ export default function AppointmentList() {
                     {canPrescribe && (
                       <button
                         className="btn-secondary"
-                        onClick={() => setExpandedId(isExpanded ? null : appointment.id)}
+                        onClick={() => togglePrescription(appointment)}
                       >
                         {appointment.prescription ? 'View/edit prescription' : 'Add prescription'}
                       </button>
@@ -301,7 +327,7 @@ export default function AppointmentList() {
                       <button
                         className="btn-primary"
                         disabled={prescribingId === appointment.id}
-                        onClick={() => submitPrescription(appointment.id)}
+                        onClick={() => submitPrescription(appointment.id, Boolean(appointment.prescription))}
                       >
                         {prescribingId === appointment.id ? 'Saving...' : 'Save prescription'}
                       </button>

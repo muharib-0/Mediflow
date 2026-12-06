@@ -4,12 +4,7 @@ import { getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
 import { getErrorMessage } from '../../utils/errors';
-
-function formatDate(date) {
-  return new Intl.DateTimeFormat(undefined, {
-    day: 'numeric', month: 'short', year: 'numeric',
-  }).format(new Date(`${date}T00:00:00`));
-}
+import { formatDate, formatTimeRange } from '../../utils/format';
 
 export default function PatientCareHistory() {
   const [checkups, setCheckups] = useState([]);
@@ -59,7 +54,7 @@ export default function PatientCareHistory() {
                       </span>
                     </div>
                     <p className="mt-1 text-sm text-slate-600">
-                      {formatDate(checkup.date)} | {checkup.start_time} - {checkup.end_time}
+                      {formatDate(checkup.date)} | {formatTimeRange(checkup.start_time, checkup.end_time)}
                     </p>
                     {checkup.reason && <p className="mt-1 text-sm text-slate-600">Reason: {checkup.reason}</p>}
                   </div>
