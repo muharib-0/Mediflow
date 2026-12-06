@@ -1,11 +1,8 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { homePathFor } from './Layout';
 
-function fallbackFor(user) {
-  return user?.role === 'doctor'
-    ? (user.has_profile ? '/doctor/dashboard' : '/doctor/setup')
-    : '/dashboard';
-}
+const fallbackFor = homePathFor;
 
 export default function ProtectedRoute({ children, role, redirectIncompleteDoctor = false, setupOnly = false }) {
   const { user, loading } = useAuth();

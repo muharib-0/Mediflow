@@ -1,3 +1,4 @@
+import { CalendarCheck, CalendarPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { getErrorMessage } from '../utils/errors';
@@ -37,14 +38,14 @@ export default function CalendarStatus() {
 
   if (connected) {
     return (
-      <button className="btn-secondary" onClick={disconnectCalendar} disabled={busy} title="Disconnect Google Calendar">
-        Calendar connected
+      <button className="btn-secondary px-3" onClick={disconnectCalendar} disabled={busy} title="Disconnect Google Calendar" aria-label="Calendar connected. Disconnect Google Calendar">
+        <CalendarCheck size={16} className="text-go-700" />
       </button>
     );
   }
   return (
-    <button className="btn-secondary" onClick={connectCalendar} disabled={busy}>
-      Connect calendar
+    <button className="btn-secondary px-3" onClick={connectCalendar} disabled={busy} title="Connect Google Calendar" aria-label="Connect Google Calendar">
+      <CalendarPlus size={16} />
     </button>
   );
 }
