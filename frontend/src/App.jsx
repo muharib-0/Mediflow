@@ -13,6 +13,10 @@ import PatientDetail from './pages/Doctor_pages/PatientDetail';
 import PatientHistory from './pages/Doctor_pages/PatientHistory';
 import Home from './pages/Home';
 import Login from './pages/Login';
+import AuditLog from './pages/manage/AuditLog';
+import ManageDepartments from './pages/manage/ManageDepartments';
+import ManageDoctors from './pages/manage/ManageDoctors';
+import ManageOverview from './pages/manage/ManageOverview';
 import PatientDashboard from './pages/patients_pages/PatientDashboard';
 import ProfileSetup from './pages/patients_pages/ProfileSetup';
 import Register from './pages/Register';
@@ -102,6 +106,10 @@ export default function App() {
           path="/doctor/appointments/:appointmentId/patient"
           element={<ProtectedRoute role="doctor"><PatientDetail /></ProtectedRoute>}
         />
+        <Route path="/manage" element={<ProtectedRoute role="admin"><ManageOverview /></ProtectedRoute>} />
+        <Route path="/manage/doctors" element={<ProtectedRoute role="admin"><ManageDoctors /></ProtectedRoute>} />
+        <Route path="/manage/departments" element={<ProtectedRoute role="admin"><ManageDepartments /></ProtectedRoute>} />
+        <Route path="/manage/audit" element={<ProtectedRoute role="admin"><AuditLog /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
