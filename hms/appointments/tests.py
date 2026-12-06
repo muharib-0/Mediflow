@@ -73,6 +73,13 @@ class BookingNotificationTests(TestCase):
         self.assertEqual(post.call_args.kwargs['json']['action'], 'APPOINTMENT_CANCELLED')
 
 
+    def test_no_email_service_configured_skips_the_email(self, post):
+        with override_settings(EMAIL_SERVICE_URL=''):
+            response = self.book()
+
+        self.assertEqual(response.status_code, 201)
+        post.assert_not_called()
+
 class MedicalRecordAccessTests(TestCase):
     """A doctor sees a patient's medical data only through a live appointment with them."""
 
@@ -90,13 +97,17 @@ class MedicalRecordAccessTests(TestCase):
         PatientProfile.objects.create(user=self.patient, allergies=['Penicillin'])
         day = timezone.localdate() + timedelta(days=1)
 
-        def appointment(doctor, start, status):
+        def appointment(doctor, start, status, days_ago=0):
             slot = Availability.objects.create(doctor=doctor, date=day, start_time=start, end_time=f'{start[:2]}:30')
+            if days_ago:  # save() refuses past dates for new slots, so move it afterwards
+                Availability.objects.filter(pk=slot.pk).update(date=timezone.localdate() - timedelta(days=days_ago))
+                slot.refresh_from_db()
             return Appointment.objects.create(patient=self.patient, availability=slot, status=status)
 
         self.x_current = appointment(self.doctor_x, '09:00', 'confirmed')
-        self.x_earlier = appointment(self.doctor_x, '10:00', 'completed')
-        self.y_visit = appointment(self.doctor_y, '11:00', 'completed')
+        self.x_earlier = appointment(self.doctor_x, '10:00', 'completed', days_ago=10)
+        self.x_upcoming = appointment(self.doctor_x, '12:00', 'confirmed')  # not history yet
+        self.y_visit = appointment(self.doctor_y, '11:00', 'completed', days_ago=5)
         AppointmentPrescription.objects.create(
             appointment=self.y_visit, doctor=self.doctor_y, patient=self.patient, diagnosis="Doctor Y's diagnosis",
         )
@@ -332,6 +343,7 @@ class BookingApiTests(TestCase):
             start_time='10:00',
             end_time='10:30',
         )
+        Availability.objects.filter(pk=previous_slot.pk).update(date=timezone.localdate() - timedelta(days=3))
         previous_appointment = Appointment.objects.create(
             patient=self.patient,
             availability=previous_slot,
@@ -489,3 +501,33 @@ class AppointmentLifecycleTests(TestCase):
         self.assertEqual(self.prescribe(appointment, {'diagnosis': 'Flu'}).status_code, 201)
 
         self.assertEqual(self.prescribe(appointment, {'diagnosis': 'Flu again'}).status_code, 409)
+
+    def test_doctor_can_correct_a_prescription(self):
+        appointment = self.appointment('in_progress')
+        self.prescribe(appointment, {'diagnosis': 'Flu', 'medications': [
+            {'name': 'Paracetamol', 'dosage': '5000mg', 'frequency': 'Every 8 hours'},
+        ]})
+
+        response = self.client.put(f'/api/appointments/{appointment.id}/prescription/', {
+            'diagnosis': 'Flu', 'medications': [{'name': 'Paracetamol', 'dosage': '500mg', 'frequency': 'Every 8 hours'}],
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(AppointmentPrescription.objects.get().medications[0]['dosage'], '500mg')
+
+    def test_updating_a_missing_prescription_is_404(self):
+        response = self.client.put(
+            f'/api/appointments/{self.appointment("in_progress").id}/prescription/', {'diagnosis': 'Flu'}, format='json',
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_other_doctor_cannot_update_a_prescription(self):
+        appointment = self.appointment('in_progress')
+        self.prescribe(appointment, {'diagnosis': 'Flu'})
+        self.client.force_authenticate(self.other_doctor)
+
+        response = self.client.put(f'/api/appointments/{appointment.id}/prescription/', {'diagnosis': 'Changed'}, format='json')
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(AppointmentPrescription.objects.get().diagnosis, 'Flu')

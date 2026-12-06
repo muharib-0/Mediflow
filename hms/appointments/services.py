@@ -4,11 +4,20 @@ Calls to the serverless email function (email_service/handler.py).
 These raise on failure on purpose: they run inside Celery tasks
 (appointments/tasks.py), and raising is what makes Celery retry.
 """
+import logging
+
 import requests
 from django.conf import settings
 
+logger = logging.getLogger(__name__)
+
 
 def _post_to_email_service(payload):
+    if not settings.EMAIL_SERVICE_URL:
+        # No email service configured (typical locally): skip instead of
+        # retrying a call that can only fail and slowing every booking down.
+        logger.info('EMAIL_SERVICE_URL not set; skipping %s email', payload['action'])
+        return
     response = requests.post(
         settings.EMAIL_SERVICE_URL,
         json=payload,

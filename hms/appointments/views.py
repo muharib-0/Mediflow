@@ -238,27 +238,48 @@ class MarkAppointmentStatusView(APIView):
 
 
 class AppointmentPrescriptionView(APIView):
-    """POST /api/appointments/<id>/prescription/ to create a prescription for a visit."""
-    permission_classes = [permissions.IsAuthenticated, IsDoctor]
+    """POST creates, PUT replaces the prescription for a visit: /api/appointments/<id>/prescription/
 
-    def post(self, request, appointment_id):
-        appointment = get_object_or_404(
+    Doctor-only, for their own appointments once the patient has checked in.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsDoctor]
+    not_prescribable = 'A prescription can only be written once the patient has checked in.'
+
+    def get_appointment(self, request, appointment_id):
+        return get_object_or_404(
             Appointment.objects.select_related('patient', 'availability', 'availability__doctor'),
             id=appointment_id,
             availability__doctor=request.user,
         )
 
-        if appointment.status not in Appointment.PRESCRIBABLE_STATUSES:
-            return Response(
-                {'detail': 'A prescription can only be written once the patient has checked in.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Validate the input. It used to be saved raw: a non-string diagnosis
-        # was a 500, and a malformed medication list was stored and then
-        # broke every later read of this patient's appointments.
+    def validated(self, request):
+        # Input used to be saved raw: a non-string diagnosis was a 500, and a
+        # malformed medication list was stored and then broke every later read
+        # of this patient's appointments.
         serializer = PrescriptionInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        return serializer.validated_data
+
+    def put(self, request, appointment_id):
+        """Correct an existing prescription (e.g. a dosage typo). updated_at records when."""
+        appointment = self.get_appointment(request, appointment_id)
+        if appointment.status not in Appointment.PRESCRIBABLE_STATUSES:
+            return Response({'detail': self.not_prescribable}, status=status.HTTP_400_BAD_REQUEST)
+        data = self.validated(request)
+
+        prescription = AppointmentPrescription.objects.filter(appointment=appointment).first()
+        if prescription is None:
+            return Response({'detail': 'There is no prescription to update yet.'}, status=status.HTTP_404_NOT_FOUND)
+        for field, value in data.items():
+            setattr(prescription, field, value)
+        prescription.save(update_fields=[*data.keys(), 'updated_at'])
+        return Response(AppointmentPrescriptionSerializer(prescription).data)
+
+    def post(self, request, appointment_id):
+        appointment = self.get_appointment(request, appointment_id)
+        if appointment.status not in Appointment.PRESCRIBABLE_STATUSES:
+            return Response({'detail': self.not_prescribable}, status=status.HTTP_400_BAD_REQUEST)
+        data = self.validated(request)
 
         try:
             with transaction.atomic():
@@ -266,11 +287,11 @@ class AppointmentPrescriptionView(APIView):
                     appointment=appointment,
                     doctor=request.user,
                     patient=appointment.patient,
-                    **serializer.validated_data,
+                    **data,
                 )
         except IntegrityError:
             return Response(
-                {'detail': 'This appointment already has a prescription.'},
+                {'detail': 'This appointment already has a prescription. Use PUT to update it.'},
                 status=status.HTTP_409_CONFLICT,
             )
 
@@ -290,9 +311,14 @@ class PatientAppointmentHistoryView(APIView):
         appointment = get_treating_appointment(request, appointment_id)
         log_record_access(request, appointment, PatientRecordAccess.Record.HISTORY)
 
+        now = timezone.localtime()
         history = Appointment.objects.filter(
             patient=appointment.patient,
             availability__doctor=request.user,
+        ).filter(
+            # Only visits that have already started; upcoming ones aren't history.
+            models.Q(availability__date__lt=now.date())
+            | models.Q(availability__date=now.date(), availability__start_time__lte=now.time())
         ).exclude(
             pk=appointment.pk,  # "history" means the other visits, not this one
         ).exclude(

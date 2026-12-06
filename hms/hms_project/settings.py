@@ -183,7 +183,8 @@ GOOGLE_REDIRECT_URI = os.getenv('GOOGLE_REDIRECT_URI', f'{FRONTEND_URL}/calendar
 # --- Email ------------------------------------------------------------------
 # Booking/cancellation emails go through the serverless function in
 # email_service/. It rejects requests without this shared secret.
-EMAIL_SERVICE_URL = os.getenv('EMAIL_SERVICE_URL', 'http://localhost:3000/dev/email')
+# Empty URL = booking emails are skipped (normal for local development).
+EMAIL_SERVICE_URL = os.getenv('EMAIL_SERVICE_URL', '')
 EMAIL_SERVICE_TOKEN = os.getenv('EMAIL_SERVICE_TOKEN', '')
 
 # Verification codes are sent by Django itself. The console backend prints
@@ -233,6 +234,8 @@ LOGGING = {
     'root': {'handlers': ['console'], 'level': os.getenv('LOG_LEVEL', 'INFO')},
     'loggers': {
         'django': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+        # runserver's "GET /api/... 200" request lines
+        'django.server': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
     },
 }
 
