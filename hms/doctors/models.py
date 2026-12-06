@@ -5,7 +5,7 @@ from datetime import datetime
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
+from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 
@@ -61,6 +61,44 @@ class Department(models.Model):
         return f'{self.code} · {self.name}'
 
 
+class FeeGrade(models.Model):
+    """A consultation fee band the clinic admin sets, e.g. "Senior Consultant, Rs 800".
+
+    Hospitals price a visit by the doctor's designation, not by a formula, so
+    the admin gives each doctor a grade. Years of experience only *suggest*
+    one (min_experience_years). Used in hospital mode; a solo doctor sets
+    their own fee.
+    """
+
+    name = models.CharField(max_length=60, unique=True)
+    fee = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    min_experience_years = models.PositiveSmallIntegerField(
+        default=0, help_text='Doctors with at least this many years of experience are suggested this grade.',
+    )
+    display_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = 'fee_grades'
+        ordering = ['display_order', 'fee', 'name']
+
+    def __str__(self):
+        return f'{self.name} ({self.fee})'
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        # A new grade fee applies to every doctor on the grade from now on.
+        # Booked appointments aren't priced in the app, so nothing else changes.
+        self.doctors.exclude(consultation_fee=self.fee).update(consultation_fee=self.fee)
+
+    @classmethod
+    def suggest_for(cls, experience_years):
+        """The most senior grade this much experience qualifies for, or None."""
+        return (
+            cls.objects.filter(min_experience_years__lte=experience_years or 0)
+            .order_by('-min_experience_years', '-fee').first()
+        )
+
+
 class DoctorProfile(models.Model):
     """Extended profile for doctor users."""
 
@@ -74,6 +112,10 @@ class DoctorProfile(models.Model):
         Department, on_delete=models.PROTECT, null=True, blank=True, related_name='doctors',
     )
     room = models.CharField(max_length=40, blank=True)  # "Room 214"
+    # Hospital mode: the admin picks the grade and the fee follows it (see save()).
+    fee_grade = models.ForeignKey(
+        FeeGrade, on_delete=models.PROTECT, null=True, blank=True, related_name='doctors',
+    )
     qualification = models.CharField(max_length=200)
     experience_years = models.PositiveIntegerField(default=0)
     bio = models.TextField(blank=True)
@@ -98,6 +140,11 @@ class DoctorProfile(models.Model):
         department = self.department.name if self.department_id else 'No department'
         return f"Dr. {self.user.get_full_name()} - {department}"
 
+    def save(self, *args, **kwargs):
+        if self.fee_grade_id:
+            self.consultation_fee = self.fee_grade.fee
+        super().save(*args, **kwargs)
+
     @property
     def full_name(self):
         return f"Dr. {self.user.get_full_name()}"
@@ -109,8 +156,9 @@ class DoctorProfile(models.Model):
 
     @property
     def is_bookable(self):
-        """Patients may book this doctor only if approved and currently accepting patients."""
-        return self.is_verified and self.is_available
+        """Same rule as doctors.api_views.bookable_doctors(): approved, accepting
+        patients, active account, finished profile."""
+        return self.is_verified and self.is_available and self.user.is_active and self.has_completed_setup
 
 
 class AvailabilityQuerySet(models.QuerySet):

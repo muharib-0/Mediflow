@@ -22,7 +22,13 @@ A hospital appointment system. Patients find approved doctors and book time slot
 
 **Side effects after commit.** Confirmation emails and calendar events are Celery tasks queued with `transaction.on_commit`, so they never run for a booking that rolled back, and a slow external API never holds the slot lock. The tasks are safe to retry. If the email service is down, the booking still succeeds.
 
-**Who can see medical data.** Doctors sign up freely, but stay hidden and unbookable until staff approve them in the Django admin. A doctor can only see a patient's medical profile and earlier visits through a live (not cancelled) appointment with that patient, and only their own visits. Every such view is written to an append-only audit log (`PatientRecordAccess`).
+**Two kinds of practice.** On first login the admin picks one, once:
+- *Hospital or clinic with several doctors.* The admin invites doctors by email (a single-use link that expires in 3 days, built on Django's password-reset tokens) and sets each doctor's department, room and fee grade (e.g. Consultant / Senior Consultant / Head of Department). Experience suggests a grade; changing a grade's fee re-prices its doctors. Doctors can't change their own department, room or fee.
+- *Solo practice.* The admin running setup becomes the practice's only doctor and keeps admin rights. They set their own fee, room and specialty, with no approval step.
+
+Doctors never sign themselves up; public registration is for patients only.
+
+**Who can see medical data.** Patients only see a doctor who is approved and has finished their profile. A doctor can only see a patient's medical profile and earlier visits through a live (not cancelled) appointment with that patient, and only their own visits. Every such view is written to an append-only audit log (`PatientRecordAccess`).
 
 **Appointment lifecycle.** Statuses only move forward (`confirmed → checked_in → in_progress → completed`, or `no_show`), with time rules: check-in only on the day, `completed`/`no_show` only after the start time. Only a confirmed appointment that hasn't started can be cancelled, by either the patient or the doctor.
 
@@ -80,7 +86,7 @@ celery -A hms_project worker -l info
 celery -A hms_project beat -l info      # nightly cleanup of unused past slots
 ```
 
-**First doctor:** register as a doctor, then approve them at `/admin/` → Doctor profiles → "Approve selected doctors". Until then they're hidden from patients.
+**First run:** create an admin with `python manage.py createsuperuser`, log in to the React app, and choose *Hospital* or *Solo practice*. In a hospital, add doctors from **Doctors → Invite doctor**; with the console email backend the invite link is printed in the backend log.
 
 ### Email Lambda (optional)
 

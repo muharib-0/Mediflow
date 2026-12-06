@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 from django.utils import timezone
 
-from .models import Availability, Department, DoctorProfile
+from .models import Availability, Department, DoctorProfile, FeeGrade
 
 
 @admin.register(Department)
@@ -12,9 +12,14 @@ class DepartmentAdmin(admin.ModelAdmin):
     prepopulated_fields = {'slug': ('name',)}
 
 
+@admin.register(FeeGrade)
+class FeeGradeAdmin(admin.ModelAdmin):
+    list_display = ('name', 'fee', 'min_experience_years', 'display_order')
+
+
 @admin.register(DoctorProfile)
 class DoctorProfileAdmin(admin.ModelAdmin):
-    list_display = ('full_name', 'email', 'department', 'qualification', 'is_verified', 'is_available')
+    list_display = ('full_name', 'email', 'department', 'fee_grade', 'qualification', 'is_verified', 'is_available')
     list_filter = ('is_verified', 'is_available', 'department')
     search_fields = ('user__first_name', 'user__last_name', 'user__email', 'qualification')
     readonly_fields = ('verified_at',)

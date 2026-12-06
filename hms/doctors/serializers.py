@@ -2,7 +2,8 @@ from rest_framework import serializers
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 
-from .models import Availability, Department, DoctorProfile
+from clinic.models import ClinicSettings
+from .models import Availability, Department, DoctorProfile, FeeGrade
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -11,6 +12,13 @@ class DepartmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Department
         fields = ['id', 'name', 'slug', 'code', 'color', 'patient_label', 'location', 'description']
+        read_only_fields = fields
+
+
+class FeeGradeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FeeGrade
+        fields = ['id', 'name', 'fee', 'min_experience_years']
         read_only_fields = fields
 
 
@@ -53,11 +61,12 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
     first_name = serializers.CharField(source='user.first_name', read_only=True)
     last_name = serializers.CharField(source='user.last_name', read_only=True)
     department = DepartmentSerializer(read_only=True)
-    # Doctors pick from the clinic's active departments; admins manage the list.
+    # Only a solo doctor picks their own specialty (see get_fields).
     department_id = serializers.PrimaryKeyRelatedField(
         source='department', queryset=Department.objects.filter(is_active=True),
         write_only=True, required=False, allow_null=True,
     )
+    fee_grade = FeeGradeSerializer(read_only=True)
 
     class Meta:
         model = DoctorProfile
@@ -71,6 +80,7 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
             'department',
             'department_id',
             'room',
+            'fee_grade',
             'qualification',
             'experience_years',
             'bio',
@@ -79,10 +89,23 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
             'is_verified',
             'verified_at',
         ]
-        # is_verified is set by staff in the admin, never by the doctor.
+        # is_verified is set by the clinic admin, never by the doctor.
         read_only_fields = [
             'id', 'user_id', 'email', 'first_name', 'last_name', 'full_name', 'is_verified', 'verified_at',
         ]
+
+    # In a hospital the admin decides where a doctor sits and what a visit
+    # costs; the doctor keeps their qualification, experience, bio and
+    # availability. A solo doctor runs the practice, so they set all of it.
+    HOSPITAL_ADMIN_FIELDS = ('room', 'consultation_fee')
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if not ClinicSettings.load().is_solo:
+            fields.pop('department_id')
+            for name in self.HOSPITAL_ADMIN_FIELDS:
+                fields[name].read_only = True
+        return fields
 
 
 class AvailabilitySerializer(serializers.ModelSerializer):

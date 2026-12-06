@@ -20,8 +20,14 @@ from .serializers import (
 
 
 def bookable_doctors():
-    """Doctors patients may see and book: approved by staff and accepting patients."""
-    return DoctorProfile.objects.filter(is_verified=True, is_available=True).select_related('user', 'department')
+    """Doctors patients may see and book: approved, accepting patients, with an
+    active account and a finished profile (an invited doctor who hasn't set
+    up yet has only the "Not specified" placeholder)."""
+    return (
+        DoctorProfile.objects.filter(is_verified=True, is_available=True, user__is_active=True)
+        .exclude(qualification='Not specified')
+        .select_related('user', 'department')
+    )
 
 
 class DepartmentListView(generics.ListAPIView):

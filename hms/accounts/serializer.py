@@ -20,6 +20,8 @@ class UserSerializer(serializers.ModelSerializer):
 
     has_google_calendar_connected = serializers.BooleanField(read_only=True)
     has_profile = serializers.SerializerMethodField()
+    # Hospital admins, and the doctor who owns a solo practice.
+    is_clinic_admin = serializers.BooleanField(read_only=True)
 
     def get_has_profile(self, user):
         """Whether the user has finished the required profile setup."""
@@ -38,21 +40,22 @@ class UserSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name',
             'role', 'phone_number', 'avatar',
-            'email_verified', 'has_google_calendar_connected', 'has_profile', 'created_at',
+            'email_verified', 'has_google_calendar_connected', 'has_profile', 'is_clinic_admin', 'created_at',
         ]
         read_only_fields = ['id', 'role', 'created_at']
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    """Handles patient/doctor self-registration.
+    """Patient self-registration.
 
-    Deliberately does NOT allow role='admin' via this endpoint — admins
-    should be created through the Django admin / createsuperuser only.
+    Doctors can't sign themselves up: in a hospital the admin invites them
+    (clinic/views.py), and a solo practice's doctor is the owner who ran
+    first-run setup. Admins come from createsuperuser.
     """
 
     password = serializers.CharField(write_only=True, validators=[validate_password])
     password_confirm = serializers.CharField(write_only=True)
-    role = serializers.ChoiceField(choices=[User.Role.PATIENT, User.Role.DOCTOR])
+    role = serializers.CharField(required=False, default=User.Role.PATIENT)
 
     class Meta:
         model = User
@@ -60,6 +63,13 @@ class RegisterSerializer(serializers.ModelSerializer):
             'email', 'username', 'first_name', 'last_name',
             'role', 'phone_number', 'password', 'password_confirm',
         ]
+
+    def validate_role(self, value):
+        if value != User.Role.PATIENT:
+            raise serializers.ValidationError(
+                'Only patients can sign up here. Doctors join through an invite from their clinic.'
+            )
+        return value
 
     def validate_email(self, value):
         if User.objects.filter(email__iexact=value).exists():
@@ -78,3 +88,18 @@ class RegisterSerializer(serializers.ModelSerializer):
         user.is_active = False  # activated by the email OTP (accounts/views.py)
         user.save()
         return user
+
+
+class AcceptInviteSerializer(serializers.Serializer):
+    """The new password for an invited doctor (the view checks the link first)."""
+    password = serializers.CharField(write_only=True)
+    password_confirm = serializers.CharField(write_only=True)
+
+    def validate_password(self, value):
+        validate_password(value, self.context['user'])  # similarity checks need the user
+        return value
+
+    def validate(self, attrs):
+        if attrs['password'] != attrs['password_confirm']:
+            raise serializers.ValidationError({'password_confirm': "Passwords don't match."})
+        return attrs

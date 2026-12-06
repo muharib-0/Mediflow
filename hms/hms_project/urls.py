@@ -6,6 +6,7 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 
+from clinic.views import ClinicInfoView
 from doctors.api_views import DepartmentListView
 
 urlpatterns = [
@@ -17,6 +18,7 @@ urlpatterns = [
     path('api/patients/', include('patients.urls')),
     path('api/appointments/', include('appointments.urls')),
     path('api/calendar/', include('calendar_integration.urls')),
+    path('api/clinic/', ClinicInfoView.as_view(), name='clinic-info'),
     path('api/manage/', include('clinic.urls')),  # clinic admin portal
 ]
 

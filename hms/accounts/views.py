@@ -18,7 +18,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from hms_project.queue import enqueue_on_commit
 from .models import EmailVerification
-from .serializer import RegisterSerializer, UserSerializer
+from .invites import user_for_invite
+from .serializer import AcceptInviteSerializer, RegisterSerializer, UserSerializer
 from .tasks import send_verification_otp_email
 
 User = get_user_model()
@@ -161,3 +162,52 @@ class MeView(APIView):
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+INVALID_INVITE = 'This invite link is invalid, already used or expired. Ask your clinic admin for a new one.'
+
+
+class InviteDetailView(APIView):
+    """GET /api/accounts/invite/?uid=&token= -- who the invite is for, so the page can greet them."""
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'otp'
+
+    def get(self, request):
+        from clinic.models import ClinicSettings
+        from doctors.serializers import DepartmentSerializer
+
+        user = user_for_invite(request.query_params.get('uid', ''), request.query_params.get('token', ''))
+        if user is None:
+            return Response({'detail': INVALID_INVITE}, status=status.HTTP_400_BAD_REQUEST)
+        profile = getattr(user, 'doctor_profile', None)
+        return Response({
+            'email': user.email,
+            'first_name': user.first_name,
+            'last_name': user.last_name,
+            'clinic_name': ClinicSettings.load().name,
+            'department': DepartmentSerializer(profile.department).data if profile and profile.department else None,
+        })
+
+
+class AcceptInviteView(APIView):
+    """POST /api/accounts/invite/accept/ {uid, token, password, password_confirm}.
+
+    Following the emailed link proves the address, so the account is
+    activated and marked verified with no separate code.
+    """
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'otp'
+
+    def post(self, request):
+        user = user_for_invite(str(request.data.get('uid', '')), str(request.data.get('token', '')))
+        if user is None:
+            return Response({'detail': INVALID_INVITE}, status=status.HTTP_400_BAD_REQUEST)
+        serializer = AcceptInviteSerializer(data=request.data, context={'user': user})
+        serializer.is_valid(raise_exception=True)
+        user.set_password(serializer.validated_data['password'])  # also invalidates the link
+        user.is_active = True
+        user.email_verified = True
+        user.save(update_fields=['password', 'is_active', 'email_verified'])
+        return Response({'email': user.email, 'message': 'Password set. You can now log in.'})

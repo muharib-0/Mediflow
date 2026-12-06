@@ -12,4 +12,6 @@ urlpatterns = [
     # POST {"refresh": "..."}: revokes the refresh token (simplejwt blacklist).
     path('logout/', TokenBlacklistView.as_view(), name='logout'),
     path('me/', views.MeView.as_view(), name='me'),
+    path('invite/', views.InviteDetailView.as_view(), name='invite-detail'),
+    path('invite/accept/', views.AcceptInviteView.as_view(), name='invite-accept'),
 ]

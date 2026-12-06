@@ -14,3 +14,18 @@ def send_verification_otp_email(email, code):
         recipient_list=[email],
         fail_silently=False,
     )
+
+
+@shared_task(autoretry_for=(Exception,), retry_backoff=True, retry_kwargs={'max_retries': 3})
+def send_doctor_invite_email(email, doctor_name, clinic_name, link):
+    """The admin added this doctor: a link to set a password and join."""
+    send_mail(
+        subject=f'You have been invited to join {clinic_name} on Mediflow',
+        message=(f'Hello {doctor_name},\n\n'
+                 f'{clinic_name} has added you as a doctor on Mediflow. '
+                 f'Set your password and finish your profile here:\n\n{link}\n\n'
+                 'The link works once and expires in 3 days. If you were not expecting this, ignore this email.'),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[email],
+        fail_silently=False,
+    )
