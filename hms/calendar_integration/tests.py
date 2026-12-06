@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.test import TestCase, override_settings
+from hms_project.testing import ClinicTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -15,12 +16,12 @@ GOOGLE = {'GOOGLE_CLIENT_ID': 'client-id', 'GOOGLE_CLIENT_SECRET': 'client-secre
 
 
 @override_settings(**GOOGLE)
-class CalendarOAuthTests(TestCase):
+class CalendarOAuthTests(ClinicTestCase):
     def setUp(self):
         user_model = get_user_model()
-        self.user = user_model.objects.create_user(email='u@example.com', username='u', password='x-pass-123')
-        self.attacker = user_model.objects.create_user(email='a@example.com', username='a', password='x-pass-123')
-        self.client = APIClient()
+        self.user = user_model.objects.create_user(clinic=self.clinic, email='u@example.com', username='u', password='x-pass-123')
+        self.attacker = user_model.objects.create_user(clinic=self.clinic, email='a@example.com', username='a', password='x-pass-123')
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.client.force_authenticate(self.user)
 
     def connect_url_state(self, user):
@@ -86,7 +87,7 @@ class CalendarOAuthTests(TestCase):
         self.assertFalse(self.user.has_google_calendar_connected)
 
 
-class TokenExpiryTests(TestCase):
+class TokenExpiryTests(ClinicTestCase):
     def test_naive_google_expiry_is_treated_as_utc(self):
         naive_utc = dt.datetime(2027, 1, 5, 10, 0, 0)
 

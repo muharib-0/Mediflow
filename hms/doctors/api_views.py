@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsDoctor
+from hms_project.tenancy import current_clinic
 from appointments.models import Appointment
 from appointments.serializers import AppointmentSerializer
 from .models import Availability, Department, DoctorProfile
@@ -19,12 +20,12 @@ from .serializers import (
 )
 
 
-def bookable_doctors():
-    """Doctors patients may see and book: approved, accepting patients, with an
-    active account and a finished profile (an invited doctor who hasn't set
-    up yet has only the "Not specified" placeholder)."""
+def bookable_doctors(clinic):
+    """The clinic's doctors patients may see and book: approved, accepting
+    patients, with an active account and a finished profile (an invited doctor
+    who hasn't set up yet has only the "Not specified" placeholder)."""
     return (
-        DoctorProfile.objects.filter(is_verified=True, is_available=True, user__is_active=True)
+        DoctorProfile.objects.filter(user__clinic=clinic, is_verified=True, is_available=True, user__is_active=True)
         .exclude(qualification='Not specified')
         .select_related('user', 'department')
     )
@@ -35,7 +36,9 @@ class DepartmentListView(generics.ListAPIView):
     serializer_class = DepartmentSerializer
     permission_classes = [permissions.AllowAny]
     pagination_class = None
-    queryset = Department.objects.filter(is_active=True)
+
+    def get_queryset(self):
+        return Department.objects.filter(clinic=current_clinic(self.request), is_active=True)
 
 
 class DoctorListView(generics.ListAPIView):
@@ -49,7 +52,7 @@ class DoctorListView(generics.ListAPIView):
             raise PermissionDenied('Doctors cannot browse the doctor directory.')
 
     def get_queryset(self):
-        queryset = bookable_doctors()
+        queryset = bookable_doctors(current_clinic(self.request))
         department = self.request.query_params.get('department')  # department slug
         search = self.request.query_params.get('search')
 
@@ -75,7 +78,7 @@ class DoctorDetailView(generics.RetrieveAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        return bookable_doctors()
+        return bookable_doctors(current_clinic(self.request))
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
@@ -231,6 +234,7 @@ class PublicAvailabilityListView(generics.ListAPIView):
         # Only slots that are genuinely still bookable. This is a read: expired
         # slots are filtered out here and deleted by the nightly cleanup task.
         queryset = Availability.objects.not_started().filter(
+            clinic=current_clinic(self.request),
             is_booked=False,
             doctor__doctor_profile__is_available=True,
             doctor__doctor_profile__is_verified=True,

@@ -10,6 +10,7 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from doctors.models import DoctorProfile
+from hms_project.tenancy import current_clinic
 from patients.models import PatientProfile
 
 User = get_user_model()
@@ -22,6 +23,8 @@ class UserSerializer(serializers.ModelSerializer):
     has_profile = serializers.SerializerMethodField()
     # Hospital admins, and the doctor who owns a solo practice.
     is_clinic_admin = serializers.BooleanField(read_only=True)
+    is_provider_staff = serializers.BooleanField(read_only=True)
+    clinic_slug = serializers.SlugField(source='clinic.slug', read_only=True, default=None)
 
     def get_has_profile(self, user):
         """Whether the user has finished the required profile setup."""
@@ -40,7 +43,8 @@ class UserSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name',
             'role', 'phone_number', 'avatar',
-            'email_verified', 'has_google_calendar_connected', 'has_profile', 'is_clinic_admin', 'created_at',
+            'email_verified', 'has_google_calendar_connected', 'has_profile', 'is_clinic_admin',
+            'is_provider_staff', 'clinic_slug', 'created_at',
         ]
         read_only_fields = ['id', 'role', 'created_at']
 
@@ -59,8 +63,9 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
+        # No username: it's generated (people log in by email, unique per clinic).
         fields = [
-            'email', 'username', 'first_name', 'last_name',
+            'email', 'first_name', 'last_name',
             'role', 'phone_number', 'password', 'password_confirm',
         ]
 
@@ -72,8 +77,9 @@ class RegisterSerializer(serializers.ModelSerializer):
         return value
 
     def validate_email(self, value):
-        if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError('A user with this email already exists.')
+        # Per clinic: the same person can be a patient at two clinics, with two accounts.
+        if User.objects.filter(clinic=current_clinic(self.context['request']), email__iexact=value).exists():
+            raise serializers.ValidationError('An account with this email already exists at this clinic.')
         return value
 
     def validate(self, attrs):
@@ -83,7 +89,11 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         password = validated_data.pop('password')
-        user = User(**validated_data)
+        user = User(
+            **validated_data,
+            clinic=current_clinic(self.context['request']),
+            username=User.objects.unique_username(validated_data['email']),
+        )
         user.set_password(password)
         user.is_active = False  # activated by the email OTP (accounts/views.py)
         user.save()

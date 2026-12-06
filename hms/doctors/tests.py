@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.test import TestCase
+from hms_project.testing import ClinicTestCase
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -14,20 +15,20 @@ from .admin import DoctorProfileAdmin
 from .models import Availability, DoctorProfile
 
 
-class DoctorApprovalTests(TestCase):
+class DoctorApprovalTests(ClinicTestCase):
     """Self-registered doctors stay invisible and unbookable until staff approve them."""
 
     def setUp(self):
         user_model = get_user_model()
-        self.approved = user_model.objects.create_user(
+        self.approved = user_model.objects.create_user(clinic=self.clinic, 
             email='approved@example.com', username='approved', password='x-pass-123', role='doctor',
             first_name='Ana', last_name='Approved',
         )
-        self.pending = user_model.objects.create_user(
+        self.pending = user_model.objects.create_user(clinic=self.clinic, 
             email='pending@example.com', username='pending', password='x-pass-123', role='doctor',
             first_name='Pete', last_name='Pending',
         )
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='pat@example.com', username='pat', password='x-pass-123', role='patient',
         )
         self.approved_profile = DoctorProfile.objects.create(user=self.approved, qualification='MBBS', is_verified=True)
@@ -35,7 +36,7 @@ class DoctorApprovalTests(TestCase):
         tomorrow = timezone.localdate() + timedelta(days=1)
         self.approved_slot = Availability.objects.create(doctor=self.approved, date=tomorrow, start_time='09:00', end_time='09:30')
         self.pending_slot = Availability.objects.create(doctor=self.pending, date=tomorrow, start_time='09:00', end_time='09:30')
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
 
     def test_directory_lists_only_approved_doctors(self):
         response = self.client.get('/api/doctors/')
@@ -87,23 +88,23 @@ class DoctorApprovalTests(TestCase):
         self.assertIsNotNone(self.pending_profile.verified_at)
 
 
-class SlotDeletionTests(TestCase):
+class SlotDeletionTests(ClinicTestCase):
     def setUp(self):
         user_model = get_user_model()
-        self.doctor = user_model.objects.create_user(
+        self.doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doc@example.com', username='doc', password='safe-password-123', role='doctor',
         )
-        self.other_doctor = user_model.objects.create_user(
+        self.other_doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doc2@example.com', username='doc2', password='safe-password-123', role='doctor',
         )
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='pat@example.com', username='pat', password='safe-password-123', role='patient',
         )
         self.slot = Availability.objects.create(
             doctor=self.doctor, date=timezone.localdate() + timedelta(days=1),
             start_time='09:00', end_time='09:30',
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.client.force_authenticate(self.doctor)
         self.url = f'/api/doctors/me/availability/{self.slot.id}/'
 
@@ -139,15 +140,15 @@ class SlotDeletionTests(TestCase):
         self.assertTrue(Availability.objects.filter(pk=self.slot.pk).exists())
 
 
-class AvailabilityApiTests(TestCase):
+class AvailabilityApiTests(ClinicTestCase):
     def setUp(self):
-        self.doctor = get_user_model().objects.create_user(
+        self.doctor = get_user_model().objects.create_user(clinic=self.clinic, 
             email='doctor@example.com',
             username='doctor@example.com',
             password='safe-password-123',
             role='doctor',
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.client.force_authenticate(self.doctor)
         self.date = timezone.localdate()
 

@@ -39,7 +39,7 @@ ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', 'localhost,127.0.0.1')
 CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')  # e.g. https://api.example.com (for the admin)
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
+    'hms_project.apps.ProviderAdminConfig',  # Django admin, for Mediflow staff only
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'appointments.apps.AppointmentsConfig',
     'calendar_integration.apps.CalendarIntegrationConfig',
     'clinic.apps.ClinicConfig',
+    'provider.apps.ProviderConfig',
 ]
 
 MIDDLEWARE = [
@@ -68,6 +69,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'hms_project.tenancy.ClinicMiddleware',  # request.clinic from the X-Clinic header
 ]
 
 ROOT_URLCONF = 'hms_project.urls'
@@ -104,6 +106,10 @@ DATABASES = {
 }
 
 AUTH_USER_MODEL = 'accounts.User'
+# Emails are unique per clinic, so login looks the user up within the request's clinic.
+AUTHENTICATION_BACKENDS = ['accounts.backends.ClinicEmailBackend']
+# Django warns when USERNAME_FIELD isn't globally unique; the backend above handles it.
+SILENCED_SYSTEM_CHECKS = ['auth.W004']
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -139,7 +145,7 @@ if not DEBUG:
 # --- API layer (React frontend) --------------------------------------------
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'hms_project.tenancy.ClinicJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -153,6 +159,7 @@ REST_FRAMEWORK = {
         'login': '10/minute',
         'register': '10/hour',
         'otp': '20/hour',
+        'setup': '20/hour',  # setup-code redemption (provider/views.py)
     },
 }
 
@@ -172,6 +179,10 @@ CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:5173,h
 # The API uses Bearer tokens in a header, not cookies, so cross-origin
 # credentials aren't needed. Leaving them off narrows what other origins can do.
 CORS_ALLOW_CREDENTIALS = False
+# The frontend names its clinic in this header (see hms_project/tenancy.py).
+from corsheaders.defaults import default_headers  # noqa: E402
+
+CORS_ALLOW_HEADERS = (*default_headers, 'x-clinic')
 
 # --- Google Calendar --------------------------------------------------------
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '').strip()

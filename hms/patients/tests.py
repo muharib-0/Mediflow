@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from hms_project.testing import ClinicTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -10,20 +11,20 @@ from doctors.models import Availability
 from .models import HealthMetric, PatientProfile
 
 
-class PatientEndpointsTests(TestCase):
+class PatientEndpointsTests(ClinicTestCase):
     def setUp(self):
         user_model = get_user_model()
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='pat@example.com', username='pat', password='x-pass-123', role='patient',
         )
-        self.other_patient = user_model.objects.create_user(
+        self.other_patient = user_model.objects.create_user(clinic=self.clinic, 
             email='pat2@example.com', username='pat2', password='x-pass-123', role='patient',
         )
-        self.doctor = user_model.objects.create_user(
+        self.doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doc@example.com', username='doc', password='x-pass-123', role='doctor',
             first_name='Meera', last_name='Rao',
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.client.force_authenticate(self.patient)
 
     def prescribe(self, medications, days_ago=0):

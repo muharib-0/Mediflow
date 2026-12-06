@@ -5,6 +5,7 @@ import requests
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
+from hms_project.testing import ClinicTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -15,22 +16,22 @@ from .models import Appointment, AppointmentPrescription, PatientRecordAccess
 
 @override_settings(EMAIL_SERVICE_URL='https://email.test/email', EMAIL_SERVICE_TOKEN='secret-token')
 @mock.patch('appointments.services.requests.post')
-class BookingNotificationTests(TestCase):
+class BookingNotificationTests(ClinicTestCase):
     """Emails go out after the booking commits, and an email outage never breaks booking."""
 
     def setUp(self):
         user_model = get_user_model()
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='pat@example.com', username='pat', password='x-pass-123', role='patient', first_name='Asha',
         )
-        self.doctor = user_model.objects.create_user(
+        self.doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doc@example.com', username='doc', password='x-pass-123', role='doctor',
         )
         DoctorProfile.objects.create(user=self.doctor, qualification='MBBS', is_verified=True)
         self.slot = Availability.objects.create(
             doctor=self.doctor, date=timezone.localdate() + timedelta(days=1), start_time='09:00', end_time='09:30',
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.client.force_authenticate(self.patient)
 
     def book(self):
@@ -80,18 +81,18 @@ class BookingNotificationTests(TestCase):
         self.assertEqual(response.status_code, 201)
         post.assert_not_called()
 
-class MedicalRecordAccessTests(TestCase):
+class MedicalRecordAccessTests(ClinicTestCase):
     """A doctor sees a patient's medical data only through a live appointment with them."""
 
     def setUp(self):
         user_model = get_user_model()
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='pat@example.com', username='pat', password='x-pass-123', role='patient',
         )
-        self.doctor_x = user_model.objects.create_user(
+        self.doctor_x = user_model.objects.create_user(clinic=self.clinic, 
             email='x@example.com', username='docx', password='x-pass-123', role='doctor',
         )
-        self.doctor_y = user_model.objects.create_user(
+        self.doctor_y = user_model.objects.create_user(clinic=self.clinic, 
             email='y@example.com', username='docy', password='x-pass-123', role='doctor',
         )
         PatientProfile.objects.create(user=self.patient, allergies=['Penicillin'])
@@ -112,7 +113,7 @@ class MedicalRecordAccessTests(TestCase):
             appointment=self.y_visit, doctor=self.doctor_y, patient=self.patient, diagnosis="Doctor Y's diagnosis",
         )
         self.y_cancelled = appointment(self.doctor_y, '12:00', 'cancelled')
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
 
     def test_history_contains_only_the_doctors_own_earlier_visits(self):
         self.client.force_authenticate(self.doctor_x)
@@ -168,16 +169,16 @@ class MedicalRecordAccessTests(TestCase):
 
 
 @mock.patch('appointments.services.requests.post')  # no real calls to the email service
-class CancelAndRebookTests(TestCase):
+class CancelAndRebookTests(ClinicTestCase):
     def setUp(self):
         user_model = get_user_model()
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='p1@example.com', username='p1', password='safe-password-123', role='patient',
         )
-        self.other_patient = user_model.objects.create_user(
+        self.other_patient = user_model.objects.create_user(clinic=self.clinic, 
             email='p2@example.com', username='p2', password='safe-password-123', role='patient',
         )
-        self.doctor = user_model.objects.create_user(
+        self.doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doc@example.com', username='doc', password='safe-password-123', role='doctor',
         )
         DoctorProfile.objects.create(user=self.doctor, qualification='MBBS', is_verified=True)
@@ -187,7 +188,7 @@ class CancelAndRebookTests(TestCase):
             start_time='09:00',
             end_time='09:30',
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
 
     def book(self, user):
         self.client.force_authenticate(user)
@@ -244,14 +245,14 @@ class CancelAndRebookTests(TestCase):
         self.assertFalse(Availability.objects.filter(pk=unused_slot.pk).exists())
 
 
-class BookingApiTests(TestCase):
+class BookingApiTests(ClinicTestCase):
     def setUp(self):
         user_model = get_user_model()
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='patient@example.com', username='patient@example.com',
             password='safe-password-123', role='patient',
         )
-        self.doctor = user_model.objects.create_user(
+        self.doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doctor@example.com', username='doctor@example.com',
             password='safe-password-123', role='doctor',
         )
@@ -262,7 +263,7 @@ class BookingApiTests(TestCase):
             start_time='09:00',
             end_time='09:30',
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.client.force_authenticate(self.patient)
 
     def test_patient_can_book_an_open_slot(self):
@@ -369,7 +370,7 @@ class BookingApiTests(TestCase):
         self.assertEqual(response.data['history'][0]['reason'], 'Follow-up consultation')
 
     def test_doctor_patient_history_supports_database_filters(self):
-        second_patient = get_user_model().objects.create_user(
+        second_patient = get_user_model().objects.create_user(clinic=self.clinic, 
             email='second-patient@example.com', username='second-patient@example.com',
             password='safe-password-123', role='patient', first_name='Asha', last_name='Khan',
         )
@@ -396,25 +397,25 @@ class BookingApiTests(TestCase):
         self.assertEqual(response.data['results'][0]['reason'], 'Headache consultation')
 
 
-class AppointmentLifecycleTests(TestCase):
+class AppointmentLifecycleTests(ClinicTestCase):
     """Statuses only move forward, at sensible times; prescriptions are validated."""
 
     def setUp(self):
         user_model = get_user_model()
-        self.patient = user_model.objects.create_user(
+        self.patient = user_model.objects.create_user(clinic=self.clinic, 
             email='pat@example.com', username='pat', password='x-pass-123', role='patient',
         )
-        self.doctor = user_model.objects.create_user(
+        self.doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doc@example.com', username='doc', password='x-pass-123', role='doctor',
         )
-        self.other_doctor = user_model.objects.create_user(
+        self.other_doctor = user_model.objects.create_user(clinic=self.clinic, 
             email='doc2@example.com', username='doc2', password='x-pass-123', role='doctor',
         )
         self.slot = Availability.objects.create(
             doctor=self.doctor, date=timezone.localdate() + timedelta(days=7), start_time='09:00', end_time='09:30',
             is_booked=True,
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.client.force_authenticate(self.doctor)
 
     def appointment(self, status='confirmed'):

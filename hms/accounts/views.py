@@ -17,6 +17,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from hms_project.queue import enqueue_on_commit
+from hms_project.tenancy import current_clinic
 from .models import EmailVerification
 from .invites import user_for_invite
 from .serializer import AcceptInviteSerializer, RegisterSerializer, UserSerializer
@@ -55,6 +56,7 @@ def issue_otp(user, *, force=False):
 class RegisterView(generics.CreateAPIView):
     """POST /api/accounts/register/"""
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []  # public: ignore any (stale) token
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'register'
     serializer_class = RegisterSerializer
@@ -74,6 +76,7 @@ class RegisterView(generics.CreateAPIView):
 class VerifyEmailOTPView(APIView):
     """POST /api/accounts/verify-email/ with {email, code}."""
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []  # public: ignore any (stale) token
     # The per-code 5-attempt limit stops guessing one code; this per-IP
     # limit stops cycling through "resend, guess 5 times" in a loop.
     throttle_classes = [ScopedRateThrottle]
@@ -92,7 +95,7 @@ class VerifyEmailOTPView(APIView):
             verification = (
                 EmailVerification.objects.select_for_update()
                 .select_related('user')
-                .filter(user__email__iexact=email)
+                .filter(user__email__iexact=email, user__clinic=current_clinic(request))
                 .first()
             )
             if not verification or verification.expires_at <= timezone.now():
@@ -116,13 +119,14 @@ class VerifyEmailOTPView(APIView):
 class ResendEmailOTPView(APIView):
     """POST /api/accounts/resend-verification/ with {email}."""
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []  # public: ignore any (stale) token
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'otp'
     generic_message = 'If verification is needed, a code will be sent shortly.'
 
     def post(self, request):
         email = str(request.data.get('email', '')).strip().lower()
-        user = User.objects.filter(email__iexact=email, email_verified=False).first()
+        user = User.objects.filter(clinic=current_clinic(request), email__iexact=email, email_verified=False).first()
         if not user:
             # Same answer whether or not the account exists (no email enumeration).
             return Response({'message': self.generic_message})
@@ -170,11 +174,11 @@ INVALID_INVITE = 'This invite link is invalid, already used or expired. Ask your
 class InviteDetailView(APIView):
     """GET /api/accounts/invite/?uid=&token= -- who the invite is for, so the page can greet them."""
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []  # public: ignore any (stale) token
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'otp'
 
     def get(self, request):
-        from clinic.models import ClinicSettings
         from doctors.serializers import DepartmentSerializer
 
         user = user_for_invite(request.query_params.get('uid', ''), request.query_params.get('token', ''))
@@ -185,7 +189,8 @@ class InviteDetailView(APIView):
             'email': user.email,
             'first_name': user.first_name,
             'last_name': user.last_name,
-            'clinic_name': ClinicSettings.load().name,
+            'clinic_name': user.clinic.name,
+            'clinic_slug': user.clinic.slug,
             'department': DepartmentSerializer(profile.department).data if profile and profile.department else None,
         })
 
@@ -197,6 +202,7 @@ class AcceptInviteView(APIView):
     activated and marked verified with no separate code.
     """
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []  # public: ignore any (stale) token
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'otp'
 

@@ -3,6 +3,7 @@ import re
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase, override_settings
+from hms_project.testing import ClinicTestCase
 from rest_framework.test import APIClient
 
 from .models import EmailVerification
@@ -13,10 +14,10 @@ RESEND_URL = '/api/accounts/resend-verification/'
 LOGIN_URL = '/api/accounts/login/'
 
 
-class LoginPayloadTests(TestCase):
+class LoginPayloadTests(ClinicTestCase):
     def setUp(self):
-        self.client = APIClient()
-        self.user = get_user_model().objects.create_user(
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
+        self.user = get_user_model().objects.create_user(clinic=self.clinic, 
             email='patient@example.com',
             username='patient1',
             password='StrongPass123!',
@@ -38,12 +39,12 @@ class LoginPayloadTests(TestCase):
         self.assertEqual(response.json()['user']['role'], self.user.role)
 
 
-class LogoutTests(TestCase):
+class LogoutTests(ClinicTestCase):
     def setUp(self):
-        get_user_model().objects.create_user(
+        get_user_model().objects.create_user(clinic=self.clinic, 
             email='p@example.com', username='p', password='StrongPass123!', role='patient',
         )
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
         self.tokens = self.client.post(
             LOGIN_URL, {'email': 'p@example.com', 'password': 'StrongPass123!'}, format='json',
         ).data
@@ -69,11 +70,11 @@ LOCMEM_CACHE = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMem
 
 
 @override_settings(CACHES=LOCMEM_CACHE)
-class ThrottleTests(TestCase):
+class ThrottleTests(ClinicTestCase):
     def setUp(self):
         from django.core.cache import cache
         cache.clear()
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
 
     def test_login_is_rate_limited_per_ip(self):
         statuses = [
@@ -93,18 +94,18 @@ class ThrottleTests(TestCase):
         self.assertEqual(statuses[-1], 429)
 
 
-class HasProfileConsistencyTests(TestCase):
+class HasProfileConsistencyTests(ClinicTestCase):
     """Login and /me/ must agree on whether a doctor has finished setup."""
 
     def test_placeholder_doctor_profile_is_not_a_finished_profile(self):
         from doctors.models import DoctorProfile
 
-        doctor = get_user_model().objects.create_user(
+        doctor = get_user_model().objects.create_user(clinic=self.clinic, 
             email='doc@example.com', username='doc', password='StrongPass123!', role='doctor',
         )
         # Opening the setup page creates this placeholder before the form is saved.
         DoctorProfile.objects.create(user=doctor, qualification='Not specified')
-        client = APIClient()
+        client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
 
         login = client.post(LOGIN_URL, {'email': 'doc@example.com', 'password': 'StrongPass123!'}, format='json')
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
@@ -114,9 +115,9 @@ class HasProfileConsistencyTests(TestCase):
         self.assertFalse(me.data['has_profile'])
 
 
-class EmailVerificationTests(TestCase):
+class EmailVerificationTests(ClinicTestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
 
     def register(self, email='verify@example.com'):
         # The OTP email is queued with transaction.on_commit; TestCase never

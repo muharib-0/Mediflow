@@ -39,9 +39,11 @@ class BookAppointmentView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsPatient]
 
     def post(self, request, slot_id):
+        # Only this patient's own clinic: another clinic's slot id is a 404.
         slot = get_object_or_404(
             Availability.objects.select_related('doctor', 'doctor__doctor_profile'),
             id=slot_id,
+            clinic_id=request.user.clinic_id,
         )
 
         if not slot.is_in_future:
@@ -59,7 +61,7 @@ class BookAppointmentView(APIView):
 
         try:
             with transaction.atomic():
-                locked_slot = Availability.objects.select_for_update().get(id=slot_id)
+                locked_slot = Availability.objects.select_for_update().get(id=slot_id, clinic_id=request.user.clinic_id)
 
                 if locked_slot.is_booked:
                     return Response({'detail': SLOT_TAKEN_MESSAGE}, status=status.HTTP_409_CONFLICT)
@@ -197,7 +199,8 @@ def get_treating_appointment(request, appointment_id):
 
 def log_record_access(request, appointment, record):
     PatientRecordAccess.objects.create(
-        doctor=request.user, patient=appointment.patient, appointment=appointment, record=record,
+        clinic_id=appointment.clinic_id, doctor=request.user, patient=appointment.patient,
+        appointment=appointment, record=record,
     )
 
 

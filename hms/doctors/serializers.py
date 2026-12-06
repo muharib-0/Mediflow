@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 
-from clinic.models import ClinicSettings
+from hms_project.tenancy import current_clinic
 from .models import Availability, Department, DoctorProfile, FeeGrade
 
 
@@ -63,7 +63,7 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
     department = DepartmentSerializer(read_only=True)
     # Only a solo doctor picks their own specialty (see get_fields).
     department_id = serializers.PrimaryKeyRelatedField(
-        source='department', queryset=Department.objects.filter(is_active=True),
+        source='department', queryset=Department.objects.none(),
         write_only=True, required=False, allow_null=True,
     )
     fee_grade = FeeGradeSerializer(read_only=True)
@@ -101,7 +101,11 @@ class DoctorProfileSerializer(serializers.ModelSerializer):
 
     def get_fields(self):
         fields = super().get_fields()
-        if not ClinicSettings.load().is_solo:
+        clinic = current_clinic(self.context['request'])
+        if clinic.is_solo:
+            # Only this clinic's departments: an id from another clinic is a 400.
+            fields['department_id'].queryset = Department.objects.filter(clinic=clinic, is_active=True)
+        else:
             fields.pop('department_id')
             for name in self.HOSPITAL_ADMIN_FIELDS:
                 fields[name].read_only = True

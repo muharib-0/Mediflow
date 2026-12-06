@@ -8,6 +8,7 @@ from django.conf.urls.static import static
 
 from clinic.views import ClinicInfoView
 from doctors.api_views import DepartmentListView
+from provider.urls import provider_urlpatterns, setup_urlpatterns
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -20,6 +21,8 @@ urlpatterns = [
     path('api/calendar/', include('calendar_integration.urls')),
     path('api/clinic/', ClinicInfoView.as_view(), name='clinic-info'),
     path('api/manage/', include('clinic.urls')),  # clinic admin portal
+    path('api/provider/', include(provider_urlpatterns)),  # Mediflow staff: customers and setup codes
+    path('api/setup/', include(setup_urlpatterns)),  # customers redeem their setup code
 ]
 
 # Serve media files in development

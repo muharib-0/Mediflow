@@ -4,37 +4,40 @@ from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from appointments.models import Appointment, PatientRecordAccess
-from clinic.models import ClinicSettings
 from doctors.models import Availability, Department, DoctorProfile, FeeGrade
+from hms_project.testing import ClinicTestCase
 
 User = get_user_model()
 
 
-def set_practice(practice_type, name='Sunrise Hospital'):
-    ClinicSettings.objects.update_or_create(pk=1, defaults={'practice_type': practice_type, 'name': name})
-
-
-class ClinicFixture(TestCase):
+class ClinicFixture(ClinicTestCase):
     def setUp(self):
-        self.admin = User.objects.create_superuser(email='admin@example.com', username='admin', password='x-pass-123')
-        self.patient = User.objects.create_user(email='p@example.com', username='p', password='x-pass-123', role='patient',
-                                                first_name='Asha', last_name='Khan')
-        self.doctor_user = User.objects.create_user(email='d@example.com', username='d', password='x-pass-123', role='doctor',
-                                                    first_name='Meera', last_name='Rao')
-        # Seeded by the departments migration.
-        self.derm = Department.objects.get(slug='dermatology')
+        self.admin = User.objects.create_user(clinic=self.clinic, email='admin@example.com', username='admin',
+                                              password='x-pass-123', role='admin')
+        self.patient = User.objects.create_user(clinic=self.clinic, email='p@example.com', username='p', password='x-pass-123',
+                                                role='patient', first_name='Asha', last_name='Khan')
+        self.doctor_user = User.objects.create_user(clinic=self.clinic, email='d@example.com', username='d',
+                                                    password='x-pass-123', role='doctor', first_name='Meera', last_name='Rao')
+        self.derm = Department.objects.get(clinic=self.clinic, slug='dermatology')
         self.doctor = DoctorProfile.objects.create(user=self.doctor_user, qualification='MBBS, MD')
-        self.client = APIClient()
+        self.client = APIClient(HTTP_X_CLINIC=self.clinic.slug)
+
+    def set_practice(self, practice_type):
+        self.clinic.practice_type = practice_type
+        self.clinic.save(update_fields=['practice_type'])
 
 
 class AdminRoleTests(ClinicFixture):
-    def test_createsuperuser_accounts_get_the_admin_role(self):
-        self.assertEqual(self.admin.role, 'admin')
+    def test_createsuperuser_makes_provider_staff_not_a_clinic_admin(self):
+        provider = User.objects.create_superuser(email='ops@mediflow.test', username='ops', password='x-pass-123')
+
+        self.assertIsNone(provider.clinic)
+        self.assertTrue(provider.is_provider_staff)
+        self.assertFalse(provider.is_clinic_admin)
         self.assertTrue(self.admin.is_clinic_admin)
 
     def test_patients_and_doctors_cannot_use_the_admin_api(self):
@@ -86,7 +89,7 @@ class DoctorApprovalTests(ClinicFixture):
         self.assertIn('fee grade', response.data['detail'])
 
     def test_assign_department_then_approve_then_revoke(self):
-        senior = FeeGrade.objects.get(name='Senior Consultant')
+        senior = FeeGrade.objects.get(clinic=self.clinic, name='Senior Consultant')
         patch = self.client.patch(f'/api/manage/doctors/{self.doctor.id}/',
                                   {'department_id': self.derm.id, 'room': 'Room 214', 'fee_grade_id': senior.id},
                                   format='json')
@@ -179,9 +182,9 @@ class PublicDepartmentTests(ClinicFixture):
         self.assertEqual([d['id'] for d in results], [self.doctor.id])
 
     def test_solo_doctor_can_choose_an_active_department_only(self):
-        set_practice('solo')
+        self.set_practice('solo')
         self.client.force_authenticate(self.doctor_user)
-        cardio = Department.objects.get(slug='cardiology')
+        cardio = Department.objects.get(clinic=self.clinic, slug='cardiology')
 
         ok = self.client.patch('/api/doctors/me/profile/', {'department_id': cardio.id}, format='json')
         self.assertEqual(ok.data['department']['slug'], 'cardiology')
@@ -224,11 +227,11 @@ class PracticeModeEditingTests(ClinicFixture):
     """Who may set a doctor's department, room and fee depends on the practice type."""
 
     def test_hospital_doctor_cannot_change_department_room_or_fee(self):
-        set_practice('hospital')
+        self.set_practice('hospital')
         self.doctor.department, self.doctor.room = self.derm, 'Room 214'
         self.doctor.save()
         self.client.force_authenticate(self.doctor_user)
-        cardio = Department.objects.get(slug='cardiology')
+        cardio = Department.objects.get(clinic=self.clinic, slug='cardiology')
 
         response = self.client.patch('/api/doctors/me/profile/', {
             'department_id': cardio.id, 'room': 'Penthouse', 'consultation_fee': '5000', 'bio': 'Skin specialist.',
@@ -241,7 +244,7 @@ class PracticeModeEditingTests(ClinicFixture):
         self.assertEqual(self.doctor.bio, 'Skin specialist.')  # their own details still save
 
     def test_solo_doctor_sets_their_own_room_and_fee(self):
-        set_practice('solo')
+        self.set_practice('solo')
         self.client.force_authenticate(self.doctor_user)
 
         self.client.patch('/api/doctors/me/profile/', {'room': 'Room 2', 'consultation_fee': '650'}, format='json')
@@ -254,7 +257,7 @@ class FeeGradeTests(ClinicFixture):
     def setUp(self):
         super().setUp()
         self.client.force_authenticate(self.admin)
-        self.consultant = FeeGrade.objects.get(name='Consultant')
+        self.consultant = FeeGrade.objects.get(clinic=self.clinic, name='Consultant')
 
     def test_changing_a_grade_fee_reprices_its_doctors(self):
         self.doctor.fee_grade = self.consultant
@@ -286,9 +289,9 @@ class FeeGradeTests(ClinicFixture):
 class InviteTests(ClinicFixture):
     def setUp(self):
         super().setUp()
-        set_practice('hospital')
+        self.set_practice('hospital')
         self.client.force_authenticate(self.admin)
-        self.grade = FeeGrade.objects.get(name='Consultant')
+        self.grade = FeeGrade.objects.get(clinic=self.clinic, name='Consultant')
 
     def invite(self, email='ravi@example.com'):
         with self.captureOnCommitCallbacks(execute=True):  # the email is queued on commit
@@ -354,7 +357,7 @@ class InviteTests(ClinicFixture):
 
     def test_cannot_invite_an_existing_email_or_in_a_solo_practice(self):
         self.assertEqual(self.invite(email='d@example.com').status_code, 400)
-        set_practice('solo')
+        self.set_practice('solo')
         self.assertEqual(self.invite(email='new@example.com').status_code, 400)
 
     def test_doctors_cannot_sign_themselves_up(self):
@@ -368,44 +371,26 @@ class InviteTests(ClinicFixture):
         self.assertIn('role', response.data)
 
 
-class SetupTests(ClinicFixture):
-    def setUp(self):
-        super().setUp()
-        self.client.force_authenticate(self.admin)
+class ClinicInfoTests(ClinicFixture):
+    def test_public_info_for_the_clinic_in_the_header(self):
+        info = APIClient(HTTP_X_CLINIC='sunrise').get('/api/clinic/').data
+
+        self.assertEqual((info['name'], info['slug'], info['practice_type']), ('Sunrise Hospital', 'sunrise', 'hospital'))
 
     def test_clinic_info_ignores_a_stale_token(self):
-        self.client.force_authenticate(None)
-        self.client.credentials(HTTP_AUTHORIZATION='Bearer expired.or.garbage')
+        client = APIClient(HTTP_X_CLINIC='sunrise')
+        client.credentials(HTTP_AUTHORIZATION='Bearer expired.or.garbage')
 
-        self.assertEqual(self.client.get('/api/clinic/').status_code, 200)
+        self.assertEqual(client.get('/api/clinic/').status_code, 200)
 
-    def test_public_clinic_info_before_and_after_setup(self):
-        self.assertFalse(self.client.get('/api/clinic/').data['is_set_up'])
+    def test_unknown_clinic_is_404_and_missing_clinic_is_400(self):
+        self.assertEqual(APIClient(HTTP_X_CLINIC='nowhere').get('/api/clinic/').status_code, 404)
+        self.assertEqual(APIClient().get('/api/clinic/').status_code, 400)
 
-        self.client.post('/api/manage/setup/', {'practice_type': 'hospital', 'name': 'Sunrise Hospital'})
+    def test_admin_can_rename_but_not_change_type_or_address(self):
+        self.client.force_authenticate(self.admin)
 
-        info = self.client.get('/api/clinic/').data
-        self.assertEqual((info['name'], info['practice_type'], info['is_set_up']), ('Sunrise Hospital', 'hospital', True))
-        again = self.client.post('/api/manage/setup/', {'practice_type': 'solo', 'name': 'Other'})
-        self.assertEqual(again.status_code, 409)  # chosen once
+        self.client.patch('/api/manage/settings/', {'name': 'Sunrise Care', 'practice_type': 'solo', 'slug': 'x'}, format='json')
 
-    def test_solo_setup_turns_the_admin_into_the_practice_doctor(self):
-        self.doctor.delete()  # a solo practice can't already have other doctors
-
-        response = self.client.post('/api/manage/setup/', {
-            'practice_type': 'solo', 'name': 'Dr. Iyer Skin Clinic', 'first_name': 'Anita', 'last_name': 'Iyer',
-        })
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['user']['role'], 'doctor')
-        self.assertTrue(response.data['user']['is_clinic_admin'])
-        self.assertFalse(response.data['user']['has_profile'])  # next: qualification etc.
-        self.assertTrue(self.admin.doctor_profile.is_verified)  # no approval step for the owner
-
-    def test_solo_setup_refused_when_other_doctors_exist(self):
-        response = self.client.post('/api/manage/setup/', {
-            'practice_type': 'solo', 'name': 'Clinic', 'first_name': 'A', 'last_name': 'B',
-        })
-
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(ClinicSettings.load().is_set_up)
+        self.clinic.refresh_from_db()
+        self.assertEqual((self.clinic.name, self.clinic.practice_type, self.clinic.slug), ('Sunrise Care', 'hospital', 'sunrise'))

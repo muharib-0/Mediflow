@@ -12,6 +12,5 @@ urlpatterns = [
     path('overview/', views.OverviewView.as_view(), name='manage-overview'),
     path('audit/', views.RecordAccessLogView.as_view(), name='manage-audit'),
     path('settings/', views.SettingsView.as_view(), name='manage-settings'),
-    path('setup/', views.SetupView.as_view(), name='manage-setup'),
     path('', include(router.urls)),
 ]

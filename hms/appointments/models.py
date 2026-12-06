@@ -37,6 +37,8 @@ class Appointment(models.Model):
         on_delete=models.CASCADE,
         related_name='appointments'
     )
+    # The slot's clinic (set in save). The patient must belong to the same clinic.
+    clinic = models.ForeignKey('clinic.Clinic', on_delete=models.CASCADE, related_name='+')
     # A ForeignKey, not a OneToOneField: a cancelled appointment keeps its row
     # (it's part of the patient's record), and the slot must still be
     # bookable again. "Only one live appointment per slot" is enforced by the
@@ -81,6 +83,14 @@ class Appointment(models.Model):
         doctor = self.availability.doctor
         return f"Appointment: {self.patient.get_full_name()} with Dr. {doctor.get_full_name()} on {self.availability.date}"
     
+    def save(self, *args, **kwargs):
+        if not self.clinic_id and self.availability_id:
+            self.clinic_id = self.availability.clinic_id
+        # Last line of defence for tenant isolation: never book across clinics.
+        if self.patient.clinic_id != self.clinic_id:
+            raise ValueError("An appointment must be in the patient's own clinic.")
+        super().save(*args, **kwargs)
+
     @property
     def doctor(self):
         return self.availability.doctor
@@ -173,6 +183,8 @@ class PatientRecordAccess(models.Model):
         HISTORY = 'history', 'Visit history'
         PROFILE = 'profile', 'Medical profile'
 
+    # Stored directly: the log must stay in its clinic even if the users are deleted.
+    clinic = models.ForeignKey('clinic.Clinic', on_delete=models.CASCADE, related_name='+')
     doctor = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='record_accesses_made',
     )
@@ -186,6 +198,11 @@ class PatientRecordAccess(models.Model):
     class Meta:
         db_table = 'patient_record_accesses'
         ordering = ['-accessed_at']
+
+    def save(self, *args, **kwargs):
+        if not self.clinic_id:
+            self.clinic_id = (self.doctor or self.patient).clinic_id
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.doctor} viewed {self.patient} ({self.record}) at {self.accessed_at:%Y-%m-%d %H:%M}'

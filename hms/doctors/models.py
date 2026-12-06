@@ -36,10 +36,11 @@ class Department(models.Model):
     same badge appears in search, on the doctor's card and on the appointment.
     """
 
-    name = models.CharField(max_length=80, unique=True)  # "Dermatology"
-    slug = models.SlugField(max_length=80, unique=True)  # used in URLs and filters
+    clinic = models.ForeignKey('clinic.Clinic', on_delete=models.CASCADE, related_name='departments')
+    name = models.CharField(max_length=80)  # "Dermatology"; unique per clinic (Meta)
+    slug = models.SlugField(max_length=80)  # used in URLs and filters
     code = models.CharField(
-        max_length=4, unique=True,
+        max_length=4,
         validators=[RegexValidator(r'^[A-Z]{2,4}$', 'Use 2 to 4 capital letters, e.g. DRM.')],
     )
     color = models.CharField(
@@ -56,6 +57,11 @@ class Department(models.Model):
     class Meta:
         db_table = 'departments'
         ordering = ['display_order', 'name']
+        constraints = [
+            models.UniqueConstraint(fields=['clinic', 'slug'], name='unique_department_slug_per_clinic'),
+            models.UniqueConstraint(fields=['clinic', 'name'], name='unique_department_name_per_clinic'),
+            models.UniqueConstraint(fields=['clinic', 'code'], name='unique_department_code_per_clinic'),
+        ]
 
     def __str__(self):
         return f'{self.code} · {self.name}'
@@ -70,7 +76,8 @@ class FeeGrade(models.Model):
     their own fee.
     """
 
-    name = models.CharField(max_length=60, unique=True)
+    clinic = models.ForeignKey('clinic.Clinic', on_delete=models.CASCADE, related_name='fee_grades')
+    name = models.CharField(max_length=60)  # unique per clinic (Meta)
     fee = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
     min_experience_years = models.PositiveSmallIntegerField(
         default=0, help_text='Doctors with at least this many years of experience are suggested this grade.',
@@ -80,6 +87,9 @@ class FeeGrade(models.Model):
     class Meta:
         db_table = 'fee_grades'
         ordering = ['display_order', 'fee', 'name']
+        constraints = [
+            models.UniqueConstraint(fields=['clinic', 'name'], name='unique_fee_grade_name_per_clinic'),
+        ]
 
     def __str__(self):
         return f'{self.name} ({self.fee})'
@@ -91,10 +101,10 @@ class FeeGrade(models.Model):
         self.doctors.exclude(consultation_fee=self.fee).update(consultation_fee=self.fee)
 
     @classmethod
-    def suggest_for(cls, experience_years):
-        """The most senior grade this much experience qualifies for, or None."""
+    def suggest_for(cls, clinic, experience_years):
+        """The clinic's most senior grade this much experience qualifies for, or None."""
         return (
-            cls.objects.filter(min_experience_years__lte=experience_years or 0)
+            cls.objects.filter(clinic=clinic, min_experience_years__lte=experience_years or 0)
             .order_by('-min_experience_years', '-fee').first()
         )
 
@@ -185,6 +195,8 @@ class Availability(models.Model):
         on_delete=models.CASCADE,
         related_name='availability_slots'
     )
+    # Always the doctor's clinic (set in save); stored so queries can filter by clinic directly.
+    clinic = models.ForeignKey('clinic.Clinic', on_delete=models.CASCADE, related_name='+')
     date = models.DateField()
     start_time = models.TimeField()
     end_time = models.TimeField()
@@ -233,6 +245,8 @@ class Availability(models.Model):
                 raise ValidationError('This slot overlaps with an existing slot.')
     
     def save(self, *args, **kwargs):
+        if not self.clinic_id and self.doctor_id:
+            self.clinic_id = self.doctor.clinic_id
         self.full_clean()
         super().save(*args, **kwargs)
     

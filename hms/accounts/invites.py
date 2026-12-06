@@ -23,7 +23,7 @@ invite_tokens = InviteTokenGenerator()
 
 def invite_link(user):
     uid = urlsafe_base64_encode(force_bytes(user.pk))
-    return f'{settings.FRONTEND_URL}/accept-invite?uid={uid}&token={invite_tokens.make_token(user)}'
+    return f'{settings.FRONTEND_URL}/c/{user.clinic.slug}/accept-invite?uid={uid}&token={invite_tokens.make_token(user)}'
 
 
 def user_for_invite(uid, token):
