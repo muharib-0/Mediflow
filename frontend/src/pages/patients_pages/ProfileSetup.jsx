@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { ChevronRight, Activity } from 'lucide-react';
-// 1. Import useNavigate
-import { useNavigate } from 'react-router-dom'; 
+import { ChevronRight } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
+import Alert from '../../components/Alert';
+
+const BLOOD_TYPES = ['Unknown', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
 export default function ProfileSetup() {
   const [formData, setFormData] = useState({
     date_of_birth: '',
@@ -13,9 +16,7 @@ export default function ProfileSetup() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  
-  // 2. Initialize the navigate function
-  const navigate = useNavigate(); 
+  const navigate = useNavigate();
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -33,107 +34,88 @@ export default function ProfileSetup() {
     };
 
     try {
-      // Using your new Axios api instance here!
-      const response = await api.post('/api/patients/profile/', payload);
-
-      // 3. Redirect the user to the dashboard route
-      navigate('/dashboard'); 
-      
+      await api.post('/api/patients/profile/', payload);
+      navigate('/dashboard');
     } catch (err) {
-      // Axios stores the backend error message in err.response.data
       setError('Failed to save profile. Please check your inputs.');
     } finally {
       setLoading(false);
     }
   };
 
-  // ... (The rest of your return() JSX stays exactly the same)
-
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6 font-sans">
-      <div className="bg-white p-8 rounded-xl shadow-sm border border-gray-100 w-full max-w-2xl">
-        <div className="flex items-center gap-2 text-blue-600 mb-6">
-          <Activity size={24} />
-          <h2 className="text-2xl font-bold text-gray-900">Complete Your Medical Profile</h2>
-        </div>
-        
-        {error && <div className="bg-red-50 text-red-600 p-3 rounded-md mb-4 text-sm">{error}</div>}
+    <section className="mx-auto w-full max-w-2xl">
+      <div className="card p-6 sm:p-8">
+        <p className="eyebrow">Before your first visit</p>
+        <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-ink-900">Complete your medical profile</h1>
+        <p className="mt-2 text-sm text-ink-600">
+          Your doctor sees this before your visit. You can change it any time from My health.
+        </p>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Date of Birth</label>
-              <input 
-                type="date" 
+        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+          <Alert type="error">{error}</Alert>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-ink-800">Date of Birth</span>
+              <input
+                type="date"
                 name="date_of_birth"
-                required 
+                required
                 value={formData.date_of_birth}
                 onChange={handleChange}
-                className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" 
+                className="field"
               />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Blood Type</label>
-              <select 
-                name="blood_type"
-                value={formData.blood_type}
-                onChange={handleChange}
-                className="w-full p-2.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none"
-              >
-                <option value="Unknown">Unknown</option>
-                <option value="A+">A+</option><option value="A-">A-</option>
-                <option value="B+">B+</option><option value="B-">B-</option>
-                <option value="AB+">AB+</option><option value="AB-">AB-</option>
-                <option value="O+">O+</option><option value="O-">O-</option>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-ink-800">Blood Type</span>
+              <select name="blood_type" value={formData.blood_type} onChange={handleChange} className="field">
+                {BLOOD_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
               </select>
-            </div>
+            </label>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Known Allergies</label>
-            <input 
-              type="text" 
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-ink-800">Known Allergies</span>
+            <input
+              type="text"
               name="allergies"
               value={formData.allergies}
               onChange={handleChange}
-              placeholder="e.g. Peanuts, Penicillin (Comma separated)" 
-              className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" 
+              placeholder="e.g. Peanuts, Penicillin (comma separated)"
+              className="field"
             />
-          </div>
+          </label>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Chronic Conditions</label>
-            <input 
-              type="text" 
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-ink-800">Chronic Conditions</span>
+            <input
+              type="text"
               name="chronic_conditions"
               value={formData.chronic_conditions}
               onChange={handleChange}
-              placeholder="e.g. Asthma, Type 2 Diabetes (Comma separated)" 
-              className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" 
+              placeholder="e.g. Asthma, Type 2 Diabetes (comma separated)"
+              className="field"
             />
-          </div>
+          </label>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Family Medical History</label>
-            <textarea 
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-ink-800">Family Medical History</span>
+            <textarea
               name="family_history"
               value={formData.family_history}
               onChange={handleChange}
               placeholder="Briefly describe any major conditions in your immediate family..."
-              className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" 
+              className="field"
               rows="3"
-            ></textarea>
-          </div>
+            />
+          </label>
 
-          <button 
-            type="submit" 
-            disabled={loading}
-            className="w-full bg-blue-600 text-white p-3 rounded-lg font-medium hover:bg-blue-700 flex justify-center items-center gap-2 disabled:opacity-70 transition-colors"
-          >
-            {loading ? 'Saving...' : 'Save & Go to Dashboard'} <ChevronRight size={18} />
+          <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+            {loading ? 'Saving...' : 'Save & Go to Dashboard'} <ChevronRight size={18} aria-hidden="true" />
           </button>
         </form>
       </div>
-    </div>
+    </section>
   );
 }

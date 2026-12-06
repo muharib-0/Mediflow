@@ -1,31 +1,69 @@
-import { Calendar, Stethoscope } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import DeptBadge from './DeptBadge';
+
+/** "MR" for Dr. Meera Rao; falls back to the full name when first/last are missing. */
+export function doctorInitials(doctor) {
+  const parts = [doctor.first_name, doctor.last_name].filter(Boolean);
+  const source = parts.length ? parts : (doctor.full_name || '').replace(/^Dr\.?\s*/i, '').split(/\s+/);
+  return source
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
+}
+
+/** "MBBS, MD · 8 years' experience · ₹700 a visit" */
+export function doctorFacts(doctor) {
+  const years = Number(doctor.experience_years);
+  const fee = Number(doctor.consultation_fee);
+  return [
+    doctor.qualification,
+    years > 0 && `${years} ${years === 1 ? 'year' : 'years'}’ experience`,
+    doctor.consultation_fee != null && doctor.consultation_fee !== '' && Number.isFinite(fee)
+      && `₹${Number.isInteger(fee) ? fee : fee.toFixed(2)} a visit`,
+  ].filter(Boolean).join(' · ');
+}
 
 export default function DoctorCard({ doctor }) {
+  const department = doctor.department;
+
   return (
-    <article className="flex h-full flex-col justify-between rounded-[1.5rem] border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
-      <div>
-        <div className="mb-4 flex items-start gap-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-sky-700">
-            <Stethoscope size={22} />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-slate-950">{doctor.full_name}</h2>
-            <p className="text-sm font-semibold text-sky-700">{doctor.specialization_display || doctor.specialization}</p>
-          </div>
-        </div>
-        <p className="text-sm text-slate-600">{doctor.qualification}</p>
-        <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-600">{doctor.bio || 'No bio added yet.'}</p>
+    <article className="flex h-full flex-col overflow-hidden rounded-card bg-white shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift">
+      <div className="flex min-h-[44px] items-center gap-2 bg-ink-100 px-4 py-2.5">
+        {department ? (
+          <>
+            <DeptBadge department={department} />
+            <span className="sign truncate text-ink-700">{department.patient_label || department.name}</span>
+          </>
+        ) : (
+          <span className="sign text-ink-500">Department not set</span>
+        )}
       </div>
 
-      <div className="mt-5 space-y-4">
-        <div className="flex items-center gap-2 text-sm text-slate-600">
-          <Calendar size={16} />
-          <span>Consultation fee: ₹{doctor.consultation_fee}</span>
+      <div className="flex flex-1 flex-col p-5">
+        <div className="flex items-center gap-3">
+          <span
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-warm-100 font-display font-extrabold text-warm-600"
+            aria-hidden="true"
+          >
+            {doctorInitials(doctor)}
+          </span>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg font-extrabold leading-tight tracking-tight text-ink-900">
+              {doctor.full_name}
+            </h2>
+            {department && <p className="text-sm text-ink-600">{department.name}</p>}
+          </div>
         </div>
-        <Link className="btn-primary w-full rounded-xl" to={`/doctors/${doctor.id}`}>
-          View slots
-        </Link>
+
+        <p className="mt-4 text-sm text-ink-700">{doctorFacts(doctor)}</p>
+        {doctor.bio && <p className="mt-2 line-clamp-2 text-sm leading-6 text-ink-500">{doctor.bio}</p>}
+
+        <div className="mt-auto pt-5">
+          <Link className="btn-primary w-full" to={`/doctors/${doctor.id}`}>
+            See times
+          </Link>
+        </div>
       </div>
     </article>
   );

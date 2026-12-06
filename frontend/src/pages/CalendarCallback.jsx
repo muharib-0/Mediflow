@@ -32,12 +32,15 @@ export default function CalendarCallback() {
   }, [params]);
 
   return (
-    <section className="mx-auto max-w-md">
-      <div className="card space-y-4">
-        <h1 className="text-2xl font-bold">Google Calendar</h1>
+    <section className="mx-auto w-full max-w-md py-4 sm:py-8">
+      <div className="card space-y-4 p-6 sm:p-8">
+        <div>
+          <p className="eyebrow">Calendar</p>
+          <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-ink-900">Google Calendar</h1>
+        </div>
         <Alert type="success">{message}</Alert>
         <Alert type="error">{error}</Alert>
-        <Link to="/appointments" className="btn-primary inline-block">Go to my appointments</Link>
+        <Link to="/appointments" className="btn-primary w-full">Go to my appointments</Link>
       </div>
     </section>
   );

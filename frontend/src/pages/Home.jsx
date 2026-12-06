@@ -1,128 +1,222 @@
-import { Link } from 'react-router-dom';
-import { Activity, Bot, Calendar, ChevronRight, ClipboardList, Search, ShieldCheck, Stethoscope } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Search, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api } from '../api/client';
+import DeptBadge from '../components/DeptBadge';
+import { useAuth } from '../context/AuthContext';
 
-const featureCards = [
+// A real sequence, so it stays a numbered list.
+const STEPS = [
   {
-    icon: ClipboardList,
-    title: 'Complete your medical profile',
-    description: 'Capture the patient details doctors need before the first appointment.',
+    title: 'Find',
+    text: 'Search in your own words or pick a department. Each department has a colour code you will see again at the clinic.',
   },
   {
-    icon: Bot,
-    title: 'Symptom checker (demo)',
-    description: 'A preview of guided specialist matching. Scripted for now.',
+    title: 'Book',
+    text: 'Pick an open time and confirm. The visit shows up in your appointments straight away.',
   },
   {
-    icon: Search,
-    title: 'Search and book doctors',
-    description: 'Find specialists quickly and move into booking without leaving the flow.',
+    title: 'Visit',
+    text: 'Follow the code to the floor and room on your appointment. Your doctor can see the profile you filled in.',
   },
 ];
 
-const flowSteps = [
-  'Register or log in',
-  'Create your patient or doctor profile',
-  'Explore doctors or use the symptom checker',
-  'Book and manage appointments',
-];
+function greetingFor(date = new Date()) {
+  const hour = date.getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export default function Home() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const [departments, setDepartments] = useState([]);
+  const [departmentsLoading, setDepartmentsLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    api
+      .get('/api/departments/')
+      .then(({ data }) => {
+        if (mounted) setDepartments(Array.isArray(data) ? data : data?.results || []);
+      })
+      .catch(() => {
+        // The tiles are a shortcut; search and "See all doctors" still work without them.
+        if (mounted) setDepartments([]);
+      })
+      .finally(() => {
+        if (mounted) setDepartmentsLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  function handleSearch(event) {
+    event.preventDefault();
+    const text = query.trim();
+    navigate(text ? `/doctors?search=${encodeURIComponent(text)}` : '/doctors');
+  }
+
+  const isPatient = user?.role === 'patient';
+
   return (
-    <div className="space-y-10">
-      <section className="relative overflow-hidden rounded-[2rem] border border-sky-100 bg-gradient-to-br from-sky-600 via-cyan-600 to-teal-500 px-6 py-12 text-white shadow-xl sm:px-10 lg:px-12">
-        <div className="absolute inset-y-0 right-0 hidden w-1/2 bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.3),_transparent_55%)] lg:block" />
-        <div className="relative grid gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-sky-50 backdrop-blur">
-              <Activity size={18} />
-              Guided care journey for patients and doctors
-            </div>
-            <h1 className="mt-6 font-serif text-4xl font-bold tracking-tight sm:text-5xl">
-              From login to profile setup to doctor booking, all in one flow.
-            </h1>
-            <p className="mt-4 max-w-xl text-base text-sky-50/90 sm:text-lg">
-              Mediflow helps patients complete their profile, understand symptoms, search specialists, and book with
-              confidence while giving doctors a cleaner onboarding path.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/register" className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 font-semibold text-sky-700 transition hover:bg-sky-50">
-                Create account
-                <ChevronRight size={18} />
-              </Link>
-              <Link to="/login" className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-5 py-3 font-semibold text-white transition hover:bg-white/15">
-                Login
-              </Link>
-            </div>
-          </div>
-
-          <div className="relative">
-            <div className="rounded-[1.75rem] border border-white/20 bg-slate-950/20 p-5 backdrop-blur">
-              <div className="rounded-[1.5rem] bg-white p-5 text-slate-900 shadow-2xl">
-                <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                  <div className="rounded-2xl bg-sky-100 p-3 text-sky-700">
-                    <Stethoscope size={24} />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-sky-700">Care Journey</p>
-                    <h2 className="text-xl font-bold">Patient Flow</h2>
-                  </div>
-                </div>
-
-                <div className="mt-5 space-y-4">
-                  {flowSteps.map((step, index) => (
-                    <div key={step} className="flex items-start gap-4">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-600 text-sm font-bold text-white">
-                        {index + 1}
-                      </div>
-                      <div>
-                        <p className="font-semibold">{step}</p>
-                        <p className="text-sm text-slate-600">
-                          {index === 0 && 'Start from a clear main page with role-aware actions.'}
-                          {index === 1 && 'Collect the profile data needed for treatment and discovery.'}
-                          {index === 2 && 'Support both guided specialist discovery and direct doctor search.'}
-                          {index === 3 && 'Keep booking and follow-up accessible from the same app shell.'}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="grid gap-5 lg:grid-cols-3">
-        {featureCards.map(({ icon: Icon, title, description }) => (
-          <article key={title} className="card rounded-[1.75rem] p-6">
-            <div className="inline-flex rounded-2xl bg-sky-100 p-3 text-sky-700">
-              <Icon size={24} />
-            </div>
-            <h2 className="mt-4 text-xl font-bold text-slate-950">{title}</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
-          </article>
-        ))}
-      </section>
-
-      <section className="grid gap-6 rounded-[2rem] border border-emerald-100 bg-white p-6 shadow-sm lg:grid-cols-[1fr_0.9fr] lg:p-8">
+    <div className="space-y-8">
+      <section className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] lg:items-start">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-[0.22em] text-emerald-600">Safe by design</p>
-          <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-950">Trusted doctors, protected records.</h2>
-          <p className="mt-4 text-slate-600">
+          {isPatient ? (
+            <p className="mb-2 font-medium text-ink-600">
+              {greetingFor()}, {user.first_name}
+            </p>
+          ) : (
+            <p className="eyebrow mb-3">Outpatient care</p>
+          )}
+          <h1 className="font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-ink-900 sm:text-5xl">
+            Who would you like to see?
+          </h1>
+
+          <form
+            role="search"
+            onSubmit={handleSearch}
+            className="mt-6 flex items-center gap-2 rounded-full border-[1.5px] border-ink-200 bg-white p-1.5 pl-4 shadow-soft transition focus-within:border-go-500 focus-within:ring-4 focus-within:ring-go-100 sm:pl-5"
+          >
+            <Search size={18} className="shrink-0 text-ink-400" aria-hidden="true" />
+            <label htmlFor="home-search" className="sr-only">
+              Search doctors or departments
+            </label>
+            <input
+              id="home-search"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={'Try "skin", "heart" or a doctor’s name'}
+              className="min-w-0 flex-1 bg-transparent py-2 text-base text-ink-900 outline-none placeholder:text-ink-400 focus-visible:ring-0 focus-visible:ring-offset-0"
+            />
+            <button type="submit" className="btn-ink shrink-0">
+              Search
+            </button>
+          </form>
+
+          <div className="mt-5">
+            {departmentsLoading ? (
+              <div className="grid gap-2 sm:grid-cols-2" aria-hidden="true">
+                {[0, 1, 2, 3].map((item) => (
+                  <div key={item} className="h-[58px] animate-pulse rounded-2xl bg-ink-100" />
+                ))}
+              </div>
+            ) : departments.length ? (
+              <ul className="grid gap-2 sm:grid-cols-2" aria-label="Departments">
+                {departments.map((department) => (
+                  <li key={department.id}>
+                    <Link
+                      to={`/doctors?department=${encodeURIComponent(department.slug)}`}
+                      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-ink-200 bg-white p-2 pr-3 transition hover:border-ink-300 hover:shadow-soft"
+                    >
+                      <DeptBadge department={department} size="lg" />
+                      <span className="min-w-0">
+                        <strong className="block truncate font-bold text-ink-900">
+                          {department.patient_label || department.name}
+                        </strong>
+                        <small className="block truncate text-xs text-ink-500">
+                          {[department.name, department.location].filter(Boolean).join(' · ')}
+                        </small>
+                      </span>
+                      <ArrowRight size={16} className="text-ink-400" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+
+          <p className="mt-4 text-sm text-ink-600">
+            {isPatient ? (
+              <>
+                Not sure where to go?{' '}
+                <Link to="/symptom-checker" className="font-semibold text-ink-900 underline underline-offset-4">
+                  Try the symptom checker (demo)
+                </Link>
+                , or{' '}
+              </>
+            ) : (
+              'Not sure where to go? Search in plain words, like "skin", or '
+            )}
+            <Link to="/doctors" className="font-semibold text-ink-900 underline underline-offset-4">
+              see all doctors
+            </Link>
+            .
+          </p>
+        </div>
+
+        <aside className="card p-6">
+          <p className="eyebrow">How it works</p>
+          <h2 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-ink-900">
+            From search to the right room
+          </h2>
+          <ol className="mt-5 space-y-4">
+            {STEPS.map((step, index) => (
+              <li key={step.title} className="flex gap-3">
+                <span
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink-900 font-sign text-sm font-extrabold text-white"
+                  aria-hidden="true"
+                >
+                  {index + 1}
+                </span>
+                <div>
+                  <h3 className="font-bold text-ink-900">{step.title}</h3>
+                  <p className="mt-0.5 text-sm leading-6 text-ink-600">{step.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          {!user && (
+            <div className="mt-6 flex flex-wrap gap-2 border-t border-ink-100 pt-5">
+              <Link to="/register" className="btn-primary">
+                Create account
+              </Link>
+              <Link to="/login" className="btn-secondary">
+                Log in
+              </Link>
+            </div>
+          )}
+          {isPatient && (
+            <div className="mt-6 border-t border-ink-100 pt-5">
+              <Link to="/appointments" className="btn-secondary">
+                My appointments
+              </Link>
+            </div>
+          )}
+        </aside>
+      </section>
+
+      <section className="grid gap-6 rounded-card bg-white p-6 shadow-soft lg:grid-cols-[1fr_0.9fr] lg:p-8">
+        <div>
+          <p className="eyebrow">Safe by design</p>
+          <h2 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-ink-900">
+            Trusted doctors, protected records.
+          </h2>
+          <p className="mt-4 leading-7 text-ink-600">
             Every doctor is approved by the clinic before patients can find them, and a patient&apos;s medical
             records are only visible to the doctor treating them. Every view is logged.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-[1.5rem] bg-slate-50 p-5">
-            <ShieldCheck className="text-emerald-600" size={22} />
-            <h3 className="mt-3 font-bold text-slate-950">Verified doctors</h3>
-            <p className="mt-2 text-sm text-slate-600">Doctors appear in search only after the clinic has checked their credentials.</p>
+          <div className="rounded-2xl bg-ink-50 p-5">
+            <ShieldCheck className="text-go-700" size={22} aria-hidden="true" />
+            <h3 className="mt-3 font-bold text-ink-900">Verified doctors</h3>
+            <p className="mt-2 text-sm leading-6 text-ink-600">
+              Doctors appear in search only after the clinic has checked their credentials.
+            </p>
           </div>
-          <div className="rounded-[1.5rem] bg-slate-50 p-5">
-            <Calendar className="text-emerald-600" size={22} />
-            <h3 className="mt-3 font-bold text-slate-950">No double-booking</h3>
-            <p className="mt-2 text-sm text-slate-600">Each slot is locked while it&apos;s being booked, so two patients can never get the same time.</p>
+          <div className="rounded-2xl bg-ink-50 p-5">
+            <CalendarCheck className="text-go-700" size={22} aria-hidden="true" />
+            <h3 className="mt-3 font-bold text-ink-900">No double-booking</h3>
+            <p className="mt-2 text-sm leading-6 text-ink-600">
+              Each slot is locked while it&apos;s being booked, so two patients can never get the same time.
+            </p>
           </div>
         </div>
       </section>
