@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { BASENAME, CLINIC_SLUG } from '../tenant';
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './tokenStorage';
 
 // Set VITE_API_BASE_URL in frontend/.env for any non-local backend.
@@ -34,6 +35,11 @@ api.interceptors.request.use((config) => {
   const token = getAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  // Which clinic this page belongs to (see hms_project/tenancy.py). The provider
+  // panel and /setup send none.
+  if (CLINIC_SLUG) {
+    config.headers['X-Clinic'] = CLINIC_SLUG;
   }
   return config;
 });
@@ -74,7 +80,7 @@ api.interceptors.response.use(
       refreshPromise = null;
       clearTokens();
       window.dispatchEvent(new Event('auth:logout'));
-      window.location.assign('/login');
+      window.location.assign(CLINIC_SLUG ? `${BASENAME}/login` : '/provider/login');
       return Promise.reject(refreshError);
     }
   },

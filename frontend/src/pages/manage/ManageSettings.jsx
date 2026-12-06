@@ -204,7 +204,8 @@ export default function ManageSettings() {
           </div>
           <p className="mt-4 border-t border-ink-100 pt-4 text-sm text-ink-600">
             <span className="sign mr-2 text-ink-500">Type</span>
-            {typeLabel}. This was chosen at setup and can&apos;t be changed here.
+            {typeLabel}, at <span className="font-mono">/c/{clinic?.slug}</span>. Mediflow sets these when your account
+            is created; contact us to change them.
           </p>
         </section>
 

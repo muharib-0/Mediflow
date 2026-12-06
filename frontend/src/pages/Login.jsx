@@ -3,10 +3,12 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Alert from '../components/Alert';
 import { homePathFor } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
+import { useClinic } from '../context/ClinicContext';
 import { getErrorMessage } from '../utils/errors';
 
 export default function Login() {
   const { login } = useAuth();
+  const { clinic } = useClinic();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
@@ -41,9 +43,11 @@ export default function Login() {
   return (
     <section className="mx-auto w-full max-w-md py-4 sm:py-8">
       <div className="card p-6 sm:p-8">
-        <p className="eyebrow">Mediflow account</p>
+        <p className="eyebrow">{clinic?.name || 'Mediflow'}</p>
         <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-ink-900">Welcome back</h1>
-        <p className="mt-1 text-sm text-ink-600">Log in with your Mediflow account.</p>
+        <p className="mt-1 text-sm text-ink-600">
+          One login page for everyone here: patients, doctors and staff. You&apos;ll land on your own pages.
+        </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <Alert type="error">

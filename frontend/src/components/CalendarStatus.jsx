@@ -1,6 +1,7 @@
 import { CalendarCheck, CalendarPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { CLINIC_SLUG } from '../tenant';
 import { getErrorMessage } from '../utils/errors';
 
 export default function CalendarStatus() {
@@ -19,6 +20,9 @@ export default function CalendarStatus() {
       // The API returns Google's consent URL with a signed `state`. Google
       // sends the browser back to /calendar/callback (CalendarCallback.jsx).
       const { data } = await api.post('/api/calendar/connect/');
+      // Google returns to one fixed /calendar/callback for every clinic; remember
+      // which clinic to send the browser back to (PlatformApp's CalendarBounce).
+      sessionStorage.setItem('mediflow.calendar_clinic', CLINIC_SLUG);
       window.location.assign(data.authorization_url);
     } catch (err) {
       setBusy(false);

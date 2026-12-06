@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Alert from '../components/Alert';
 import { useAuth } from '../context/AuthContext';
+import { useClinic } from '../context/ClinicContext';
 import { getErrorMessage } from '../utils/errors';
 
 const initialForm = {
   email: '',
-  username: '',
   first_name: '',
   last_name: '',
   role: 'patient',
@@ -16,6 +16,7 @@ const initialForm = {
 };
 
 export default function Register() {
+  const { clinic } = useClinic();
   const { register } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState(initialForm);
@@ -26,10 +27,6 @@ export default function Register() {
   function updateField(field, value) {
     setForm((current) => {
       const nextForm = { ...current, [field]: value };
-      // Suggest the email as the username until the user picks one.
-      if (field === 'email' && !current.username) {
-        nextForm.username = value;
-      }
       return nextForm;
     });
   }
@@ -54,7 +51,7 @@ export default function Register() {
   return (
     <section className="mx-auto w-full max-w-2xl py-4 sm:py-8">
       <div className="card p-6 sm:p-8">
-        <p className="eyebrow">For patients</p>
+        <p className="eyebrow">Patients of {clinic?.name || 'this clinic'}</p>
         <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-ink-900">Create your account</h1>
         <p className="mt-1 text-sm text-ink-600">
           Book visits and keep your health record in one place. Doctors don&apos;t sign up here: your clinic sends
@@ -83,15 +80,10 @@ export default function Register() {
               <input className="field" type="email" autoComplete="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} required />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-ink-800">Username</span>
-              <input className="field" autoComplete="username" value={form.username} onChange={(e) => updateField('username', e.target.value)} required />
+              <span className="mb-1 block text-sm font-medium text-ink-800">Phone number</span>
+              <input className="field" type="tel" autoComplete="tel" value={form.phone_number} onChange={(e) => updateField('phone_number', e.target.value)} />
             </label>
           </div>
-
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-ink-800">Phone number</span>
-            <input className="field" type="tel" autoComplete="tel" value={form.phone_number} onChange={(e) => updateField('phone_number', e.target.value)} />
-          </label>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">

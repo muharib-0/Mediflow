@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import ClinicUnavailable from './components/ClinicUnavailable';
 import Layout from './components/Layout';
+import { useClinic } from './context/ClinicContext';
 import DoctorDirectoryRoute from './components/DoctorDirectoryRoute';
 import ProtectedRoute from './components/ProtectedRoute';
 import AppointmentList from './pages/AppointmentList';
@@ -19,14 +21,17 @@ import ManageDepartments from './pages/manage/ManageDepartments';
 import ManageDoctors from './pages/manage/ManageDoctors';
 import ManageOverview from './pages/manage/ManageOverview';
 import ManageSettings from './pages/manage/ManageSettings';
-import ManageSetup from './pages/manage/ManageSetup';
 import PatientDashboard from './pages/patients_pages/PatientDashboard';
 import ProfileSetup from './pages/patients_pages/ProfileSetup';
 import Register from './pages/Register';
 import SymptomChecker from './pages/SymptomChecker';
 import VerifyEmail from './pages/VerifyEmail';
 
+// The app for one clinic, served at /c/<slug>/ (see tenant.js and main.jsx).
 export default function App() {
+  const { clinicError } = useClinic();
+  if (clinicError) return <ClinicUnavailable reason={clinicError} />;
+
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -114,7 +119,6 @@ export default function App() {
         <Route path="/manage/doctors" element={<ProtectedRoute role="admin"><ManageDoctors /></ProtectedRoute>} />
         <Route path="/manage/departments" element={<ProtectedRoute role="admin"><ManageDepartments /></ProtectedRoute>} />
         <Route path="/manage/audit" element={<ProtectedRoute role="admin"><AuditLog /></ProtectedRoute>} />
-        <Route path="/manage/setup" element={<ProtectedRoute role="admin"><ManageSetup /></ProtectedRoute>} />
         <Route path="/manage/settings" element={<ProtectedRoute clinicAdmin><ManageSettings /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

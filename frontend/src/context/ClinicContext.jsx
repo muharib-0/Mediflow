@@ -1,21 +1,26 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 
-// Who this Mediflow serves: a hospital (admin runs it, many doctors) or a
-// solo practice (the one doctor runs it). Public, loaded once on start.
+// The clinic this page belongs to (/c/<slug>): its name, and whether it's a
+// hospital (admin runs it, many doctors) or a solo practice (the one doctor
+// runs it). Public, loaded once on start.
 const ClinicContext = createContext(null);
+
+const ERRORS = { 404: 'not_found', 403: 'suspended' };
 
 export function ClinicProvider({ children }) {
   const [clinic, setClinic] = useState(null);
+  const [clinicError, setClinicError] = useState('');
 
   const refreshClinic = useCallback(async () => {
     try {
       const { data } = await api.get('/api/clinic/');
       setClinic(data);
+      setClinicError('');
       return data;
-    } catch {
-      // Treat as "not set up": the app still works with hospital defaults.
-      setClinic({ name: '', practice_type: '', is_set_up: false });
+    } catch (err) {
+      setClinicError(ERRORS[err.response?.status] || 'unavailable');
+      setClinic({ name: '', slug: '', practice_type: '' });
       return null;
     }
   }, []);
@@ -24,10 +29,11 @@ export function ClinicProvider({ children }) {
 
   const value = useMemo(() => ({
     clinic,
+    clinicError,
     clinicLoading: clinic === null,
     isSolo: clinic?.practice_type === 'solo',
     refreshClinic,
-  }), [clinic, refreshClinic]);
+  }), [clinic, clinicError, refreshClinic]);
 
   return <ClinicContext.Provider value={value}>{children}</ClinicContext.Provider>;
 }
