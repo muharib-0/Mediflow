@@ -1,47 +1,101 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Stethoscope, Calendar, Clock, Edit, X, Save, 
-  Users, CheckCircle, XCircle, Award 
-} from 'lucide-react';
-import { api } from '../../api/client';
-import { formatDate, formatTimeRange } from '../../utils/format';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { Link } from 'react-router-dom';
+import { CalendarClock, CalendarDays, Hourglass, Pencil, Save, Users, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { api, getAllPages } from '../../api/client';
+import Alert from '../../components/Alert';
+import { WhereLine } from '../../components/DeptBadge';
+import StatusPill from '../../components/StatusPill';
 import { useAuth } from '../../context/AuthContext';
+import { getErrorMessage } from '../../utils/errors';
+import { formatDate, formatTime, formatTimeRange, isToday } from '../../utils/format';
+
+function initialsOf(profile) {
+  const named = [profile.first_name, profile.last_name].filter(Boolean);
+  const parts = named.length ? named : (profile.full_name || '').replace(/^Dr\.?\s*/, '').split(' ');
+  return parts.filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('') || 'DR';
+}
+
+// "Today", "Tomorrow" or "Mon 7 Dec" for the big time block.
+function dayLabel(date) {
+  if (isToday(date)) return 'Today';
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const value = new Date(`${date}T00:00:00`);
+  if (value.toDateString() === tomorrow.toDateString()) return 'Tomorrow';
+  return new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(value);
+}
+
+// The edit form's starting values, from the saved profile.
+function formFromProfile(profile) {
+  return {
+    department_id: profile.department?.id != null ? String(profile.department.id) : '',
+    room: profile.room || '',
+    qualification: profile.qualification === 'Not specified' ? '' : (profile.qualification || ''),
+    experience_years: profile.experience_years || 0,
+    consultation_fee: profile.consultation_fee || 0,
+    bio: profile.bio || '',
+    is_available: profile.is_available ?? true,
+  };
+}
+
+function Field({ label, htmlFor, hint, className = '', children }) {
+  return (
+    <div className={className}>
+      <label htmlFor={htmlFor} className="sign mb-1.5 block text-ink-600">{label}</label>
+      {children}
+      {hint && <p className="mt-1.5 text-xs text-ink-500">{hint}</p>}
+    </div>
+  );
+}
+
+function Detail({ label, children, className = '' }) {
+  return (
+    <div className={className}>
+      <dt className="sign text-ink-500">{label}</dt>
+      <dd className="mt-1 text-sm font-semibold text-ink-900">{children}</dd>
+    </div>
+  );
+}
+
+function AvailabilityPill({ profile }) {
+  if (!profile.is_verified) {
+    return <span className="rounded-full bg-caution-100 px-2.5 py-1 text-xs font-bold text-caution-700">Pending approval</span>;
+  }
+  if (profile.is_available) {
+    return <span className="rounded-full bg-go-100 px-2.5 py-1 text-xs font-bold text-go-800">Accepting patients</span>;
+  }
+  return <span className="rounded-full bg-ink-100 px-2.5 py-1 text-xs font-bold text-ink-700">Unavailable</span>;
+}
 
 export default function DoctorDashboard() {
   const [profile, setProfile] = useState(null);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  
+  const [departments, setDepartments] = useState([]);
+  const [departmentsError, setDepartmentsError] = useState('');
+
   // State for toggling edit mode
   const [isEditing, setIsEditing] = useState(false);
-  const [editFormData, setEditFormData] = useState({});
+  const [editFormData, setEditFormData] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const location = useLocation();
   const { user, loadUser } = useAuth();
   const navigate = useNavigate();
+  const isSetup = location.pathname === '/doctor/setup';
 
   const fetchDashboardData = async () => {
     try {
-      // Fetch both endpoints concurrently using your existing views
+      // Fetch both endpoints concurrently
       const [profileRes, statsRes] = await Promise.all([
         api.get('/api/doctors/me/profile/'),
-        api.get('/api/doctors/dashboard/')
+        api.get('/api/doctors/dashboard/'),
       ]);
-      
+
       setProfile(profileRes.data);
       setStats(statsRes.data);
-      
-      // Pre-fill the edit form with your exact serializer fields
-      setEditFormData({
-        specialization: profileRes.data.specialization || 'general',
-        qualification: profileRes.data.qualification === 'Not specified' ? '' : (profileRes.data.qualification || ''),
-        experience_years: profileRes.data.experience_years || 0,
-        consultation_fee: profileRes.data.consultation_fee || 0,
-        bio: profileRes.data.bio || '',
-        is_available: profileRes.data.is_available ?? true,
-      });
+      setError('');
     } catch (err) {
       setError('Failed to load doctor dashboard.');
       console.error(err);
@@ -54,6 +108,13 @@ export default function DoctorDashboard() {
     fetchDashboardData();
     const refreshTimer = window.setInterval(fetchDashboardData, 15000);
     return () => window.clearInterval(refreshTimer);
+  }, []);
+
+  // The department list for the edit form (a plain array of active departments).
+  useEffect(() => {
+    getAllPages('/api/departments/')
+      .then(setDepartments)
+      .catch(() => setDepartmentsError('Could not load departments. You can still save the rest of your profile.'));
   }, []);
 
   // Only auto-open the edit form once: either when explicitly visiting
@@ -76,20 +137,53 @@ export default function DoctorDashboard() {
     }
   }, [user, location.pathname]);
 
+  // Pre-fill the form when it opens. Doing it here rather than on every fetch
+  // means the 15-second refresh doesn't wipe what the doctor is typing.
+  const formFilled = useRef(false);
+
+  useEffect(() => {
+    if (!isEditing) {
+      formFilled.current = false;
+      return;
+    }
+    if (profile && !formFilled.current) {
+      setEditFormData(formFromProfile(profile));
+      formFilled.current = true;
+    }
+  }, [isEditing, profile]);
+
   const handleEditChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setEditFormData({ 
-      ...editFormData, 
-      [name]: type === 'checkbox' ? checked : value 
+    setEditFormData({
+      ...editFormData,
+      [name]: type === 'checkbox' ? checked : value,
     });
+  };
+
+  const toggleEditing = () => {
+    setSaveError('');
+    setIsEditing((open) => !open);
   };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
+    setSaving(true);
+    setSaveError('');
+
+    const payload = { ...editFormData };
+    // Send the department only when it changed, so a department that has since
+    // been retired doesn't block saving the rest of the profile.
+    const currentDepartment = profile.department?.id != null ? String(profile.department.id) : '';
+    if (String(payload.department_id) === currentDepartment) {
+      delete payload.department_id;
+    } else {
+      payload.department_id = payload.department_id === '' ? null : Number(payload.department_id);
+    }
+
     try {
-      // Your backend uses RetrieveUpdateAPIView, so PATCH is best here
-      await api.patch('/api/doctors/me/profile/', editFormData);
-      
+      // The backend uses RetrieveUpdateAPIView, so PATCH is best here
+      await api.patch('/api/doctors/me/profile/', payload);
+
       setIsEditing(false);
       await loadUser();
       fetchDashboardData(); // Refresh to show saved changes
@@ -97,217 +191,285 @@ export default function DoctorDashboard() {
         navigate('/doctor/dashboard', { replace: true });
       }
     } catch (err) {
-      console.error("Failed to update profile", err);
-      alert("Failed to update profile. Check console.");
+      console.error('Failed to update profile', err);
+      setSaveError(getErrorMessage(err, 'Could not save your profile. Check the fields and try again.'));
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-500">Loading Doctor Portal...</div>;
-  if (error) return <div className="min-h-screen flex items-center justify-center bg-gray-50 text-red-500">{error}</div>;
-  if (!profile || !stats) return null;
+  if (loading) return <p className="text-ink-600">Loading your workspace...</p>;
+  if (!profile || !stats) return <Alert type="error">{error || 'Failed to load doctor dashboard.'}</Alert>;
+
+  const name = profile.full_name || `Dr. ${profile.first_name} ${profile.last_name}`;
+  // Keep the saved department selectable even if it is no longer in the active list.
+  const departmentOptions = profile.department && !departments.some((d) => d.id === profile.department.id)
+    ? [profile.department, ...departments]
+    : departments;
+  const selectedDepartment = editFormData
+    ? departmentOptions.find((d) => String(d.id) === String(editFormData.department_id))
+    : null;
+  const nextAppointment = stats.upcoming_appointments?.[0];
+
+  const tiles = [
+    { label: 'Patients', value: stats.total_patients, hint: 'With confirmed visits', icon: Users },
+    { label: 'Open slots', value: stats.available_slots, hint: 'From today', icon: CalendarDays },
+    { label: 'Slots created', value: stats.total_slots, hint: 'All time', icon: CalendarClock },
+  ];
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6 font-sans text-slate-800">
-      <div className="max-w-6xl mx-auto space-y-6">
-        
-        {/* --- 1. Professional Profile Section --- */}
-        <section className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 relative">
-          
-          <button 
-            onClick={() => setIsEditing(!isEditing)}
-            className="absolute top-6 right-6 flex items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-800 bg-blue-50 px-3 py-1.5 rounded-lg"
-          >
-            {isEditing ? <><X size={16}/> Cancel</> : <><Edit size={16}/> Edit Profile</>}
-          </button>
+    <div className="space-y-6">
+      <Alert type="error">{error}</Alert>
 
-          <div className="flex items-start gap-6">
-            <div className="h-24 w-24 bg-blue-900 text-white rounded-full flex items-center justify-center shrink-0">
-              <Stethoscope size={40} />
-            </div>
-            
-            <div className="flex-1 w-full">
-              <div className="flex items-center gap-3 mb-1">
-                <h1 className="text-3xl font-bold text-gray-900">
-                  {profile.full_name || `Dr. ${profile.first_name} ${profile.last_name}`}
-                </h1>
-                {!profile.is_verified ? (
-                  <span className="flex items-center gap-1 bg-amber-100 text-amber-800 px-2 py-1 rounded-full text-xs font-bold">
-                    Pending approval
-                  </span>
-                ) : profile.is_available ? (
-                  <span className="flex items-center gap-1 bg-green-100 text-green-700 px-2 py-1 rounded-full text-xs font-bold">
-                    <CheckCircle size={12} /> Accepting Patients
-                  </span>
+      {/* --- 1. Profile --- */}
+      <section className="card sm:p-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <span
+              aria-hidden="true"
+              className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-warm-100 font-display text-xl font-extrabold text-warm-600"
+            >
+              {initialsOf(profile)}
+            </span>
+            <div className="min-w-0">
+              <p className="eyebrow">{isSetup ? 'Finish setting up' : 'Doctor workspace'}</p>
+              <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-ink-900 sm:text-3xl">{name}</h1>
+              <div className="mt-2">
+                {profile.department ? (
+                  <WhereLine department={profile.department} room={profile.room} />
                 ) : (
-                  <span className="flex items-center gap-1 bg-red-100 text-red-700 px-2 py-1 rounded-full text-xs font-bold">
-                    <XCircle size={12} /> Unavailable
+                  <span className="sign text-caution-700">
+                    No department yet{profile.room ? ` · ${profile.room}` : ''}
                   </span>
                 )}
               </div>
-              <p className="text-gray-500 mb-6"><span className="capitalize">{profile.specialization.replace('_', ' ')}</span> | {profile.email}</p>
-
-              {!profile.is_verified && (
-                <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  Your profile is waiting for approval. Patients can't see or book you until a Mediflow
-                  admin has verified your credentials.
-                </div>
-              )}
-
-              {isEditing ? (
-                <form onSubmit={handleSaveProfile} className="bg-gray-50 p-5 rounded-lg space-y-4 border border-gray-200">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-xs font-semibold text-gray-500 uppercase">Specialization</label>
-                      <select name="specialization" value={editFormData.specialization} onChange={handleEditChange} className="w-full p-2 mt-1 border rounded bg-white">
-                        <option value="general">General Physician</option>
-                        <option value="cardiology">Cardiology</option>
-                        <option value="dermatology">Dermatology</option>
-                        <option value="neurology">Neurology</option>
-                        <option value="orthopedics">Orthopedics</option>
-                        {/* Add remaining choices from your model here */}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-gray-500 uppercase">Qualification</label>
-                      <input type="text" name="qualification" value={editFormData.qualification} onChange={handleEditChange} required placeholder="e.g. MBBS, MD (Dermatology)" className="w-full p-2 mt-1 border rounded" />
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-gray-500 uppercase">Experience (Years)</label>
-                      <input type="number" name="experience_years" value={editFormData.experience_years} onChange={handleEditChange} min="0" className="w-full p-2 mt-1 border rounded" />
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-gray-500 uppercase">Consultation Fee</label>
-                      <input type="number" step="0.01" name="consultation_fee" value={editFormData.consultation_fee} onChange={handleEditChange} min="0" className="w-full p-2 mt-1 border rounded" />
-                    </div>
-                  </div>
-                  
-                  <div>
-                    <label className="text-xs font-semibold text-gray-500 uppercase">Bio</label>
-                    <textarea name="bio" value={editFormData.bio} onChange={handleEditChange} rows="3" className="w-full p-2 mt-1 border rounded"></textarea>
-                  </div>
-
-                  <div className="flex items-center gap-2 mt-2">
-                    <input type="checkbox" id="is_available" name="is_available" checked={editFormData.is_available} onChange={handleEditChange} className="h-4 w-4 text-blue-600 rounded" />
-                    <label htmlFor="is_available" className="text-sm text-gray-700 font-medium">I am currently available for new appointments</label>
-                  </div>
-
-                  <div className="flex justify-end pt-4 border-t border-gray-200 mt-4">
-                    <button type="submit" className="flex items-center gap-2 bg-blue-900 text-white px-5 py-2 rounded font-medium hover:bg-blue-800">
-                      <Save size={16}/> Save Changes
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-gray-50 p-5 rounded-lg border border-gray-100">
-                  <div>
-                    <div className="flex items-center gap-1 text-sm text-gray-500 mb-1"><Award size={14}/> Qualification</div>
-                    <p className="font-medium">{profile.qualification || "Not specified"}</p>
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1 text-sm text-gray-500 mb-1"><Clock size={14}/> Experience</div>
-                    <p className="font-medium">{profile.experience_years} Years</p>
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1 text-sm text-gray-500 mb-1"><Users size={14}/> Consult Fee</div>
-                    <p className="font-medium text-green-600">₹{profile.consultation_fee}</p>
-                  </div>
-                  <div className="col-span-2 md:col-span-4 mt-2">
-                    <p className="text-sm text-gray-500 mb-1">Bio</p>
-                    <p className="text-sm text-gray-700">{profile.bio || "No bio provided."}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* --- 2. Operational Stats Widgets (Powered by your backend) --- */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
-            <div className="p-3 bg-blue-50 text-blue-600 rounded-lg"><Users size={24}/></div>
-            <div>
-              <p className="text-sm text-gray-500 font-medium">Total Patients</p>
-              <p className="text-2xl font-bold text-gray-900">{stats.total_patients}</p>
-            </div>
-          </div>
-          
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
-            <div className="p-3 bg-green-50 text-green-600 rounded-lg"><Calendar size={24}/></div>
-            <div>
-              <p className="text-sm text-gray-500 font-medium">Available Slots (From Today)</p>
-              <p className="text-2xl font-bold text-gray-900">{stats.available_slots}</p>
+              <p className="mt-1.5 break-all text-sm text-ink-600">{profile.email}</p>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
-            <div className="p-3 bg-purple-50 text-purple-600 rounded-lg"><Stethoscope size={24}/></div>
-            <div>
-              <p className="text-sm text-gray-500 font-medium">Total Slots Created</p>
-              <p className="text-2xl font-bold text-gray-900">{stats.total_slots}</p>
-            </div>
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <AvailabilityPill profile={profile} />
+            <button type="button" onClick={toggleEditing} className="btn-secondary px-4 py-2">
+              {isEditing ? <><X size={16} aria-hidden="true" /> Cancel</> : <><Pencil size={16} aria-hidden="true" /> Edit profile</>}
+            </button>
           </div>
         </div>
 
-        {/* --- 3. Upcoming Appointments Section --- */}
-        <section className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-2 text-blue-900">
-              <Calendar size={20} />
-              <h2 className="text-lg font-semibold text-gray-900">Upcoming Appointments</h2>
-            </div>
+        {!profile.is_verified && (
+          <div role="status" className="mt-5 flex gap-3 rounded-2xl border border-caution-100 bg-caution-50 px-4 py-3 text-sm text-caution-700">
+            <Hourglass size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <p>
+              <span className="font-bold">Your profile is waiting for approval.</span> Patients can&apos;t see or book
+              you until a Mediflow admin has verified your credentials.
+            </p>
           </div>
-          
-          <div className="space-y-4">
-            {stats.upcoming_appointments && stats.upcoming_appointments.length > 0 ? (
-              stats.upcoming_appointments.map((apt) => (
-                <div key={apt.id} className="flex justify-between items-center p-4 border border-gray-100 rounded-lg bg-gray-50 hover:bg-gray-100 transition-colors">
-                  <div>
-                    {/* Accessing nested patient data depends on your AppointmentSerializer shape */}
-                    <p className="font-semibold text-gray-900">Appointment ID: {apt.id}</p>
-                    <p className="text-sm text-gray-600">Status: {apt.status}</p>
-                  </div>
-                  <div className="text-right">
-                    <button className="text-sm text-blue-600 font-medium hover:underline">View Details</button>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="flex flex-col items-center justify-center h-32 border-2 border-dashed border-gray-200 rounded-lg text-gray-400 bg-gray-50">
-                <p>No upcoming appointments found.</p>
-              </div>
-            )}
-          </div>
-        </section>
+        )}
 
-        <section className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2 text-blue-900">
-              <Calendar size={20} />
-              <h2 className="text-lg font-semibold text-gray-900">Booked Slots</h2>
-            </div>
-            <span className="text-xs text-gray-500">Updates every 15 seconds</span>
-          </div>
-          <p className="mb-5 text-sm text-gray-500">Upcoming confirmed appointments.</p>
-          {stats.booked_slots?.length ? (
-            <div className="space-y-3">
-              {stats.booked_slots.map((appointment) => (
-                <div key={appointment.id} className="flex flex-col justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 p-4 sm:flex-row sm:items-center">
-                  <div>
-                    <p className="font-semibold text-gray-900">{appointment.patient_name}</p>
-                    <p className="text-sm text-gray-600">{formatDate(appointment.date)} · {formatTimeRange(appointment.start_time, appointment.end_time)}</p>
-                    {appointment.reason && <p className="mt-1 text-sm text-gray-600">Reason: {appointment.reason}</p>}
-                  </div>
-                  <Link className="text-sm font-medium text-blue-600 hover:underline" to={`/doctor/appointments/${appointment.id}/patient`}>
-                    View patient details
-                  </Link>
+        {isEditing && editFormData ? (
+          <form onSubmit={handleSaveProfile} className="mt-5 space-y-4 rounded-2xl border border-ink-200 bg-ink-50 p-4 sm:p-5">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field
+                label="Department"
+                htmlFor="department_id"
+                hint={departmentsError || 'Patients find you by department.'}
+              >
+                <select
+                  id="department_id"
+                  name="department_id"
+                  value={editFormData.department_id}
+                  onChange={handleEditChange}
+                  className="field"
+                >
+                  <option value="">Not set yet</option>
+                  {departmentOptions.map((department) => (
+                    <option key={department.id} value={String(department.id)}>
+                      {department.name} ({department.code})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Room" htmlFor="room" hint="Where patients go on the day.">
+                <input
+                  id="room"
+                  type="text"
+                  name="room"
+                  value={editFormData.room}
+                  onChange={handleEditChange}
+                  maxLength={40}
+                  placeholder="e.g. Room 214"
+                  className="field"
+                />
+              </Field>
+              <Field label="Qualification" htmlFor="qualification">
+                <input
+                  id="qualification"
+                  type="text"
+                  name="qualification"
+                  value={editFormData.qualification}
+                  onChange={handleEditChange}
+                  required
+                  placeholder="e.g. MBBS, MD (Dermatology)"
+                  className="field"
+                />
+              </Field>
+              <Field label="Experience (years)" htmlFor="experience_years">
+                <input
+                  id="experience_years"
+                  type="number"
+                  name="experience_years"
+                  value={editFormData.experience_years}
+                  onChange={handleEditChange}
+                  min="0"
+                  className="field"
+                />
+              </Field>
+              <Field label="Consultation fee (₹)" htmlFor="consultation_fee">
+                <input
+                  id="consultation_fee"
+                  type="number"
+                  step="0.01"
+                  name="consultation_fee"
+                  value={editFormData.consultation_fee}
+                  onChange={handleEditChange}
+                  min="0"
+                  className="field"
+                />
+              </Field>
+              {selectedDepartment && (
+                <div className="self-end pb-1">
+                  <p className="sign mb-1.5 text-ink-500">Patients will see</p>
+                  <WhereLine department={selectedDepartment} room={editFormData.room} />
                 </div>
-              ))}
+              )}
+            </div>
+
+            <Field label="Bio" htmlFor="bio">
+              <textarea id="bio" name="bio" value={editFormData.bio} onChange={handleEditChange} rows="3" className="field" />
+            </Field>
+
+            <div className="flex items-center gap-2.5">
+              <input
+                type="checkbox"
+                id="is_available"
+                name="is_available"
+                checked={editFormData.is_available}
+                onChange={handleEditChange}
+                className="h-4 w-4 rounded accent-go-600"
+              />
+              <label htmlFor="is_available" className="text-sm font-medium text-ink-800">
+                I am currently available for new appointments
+              </label>
+            </div>
+
+            <Alert type="error">{saveError}</Alert>
+
+            <div className="flex justify-end border-t border-ink-200 pt-4">
+              <button type="submit" className="btn-ink" disabled={saving}>
+                <Save size={16} aria-hidden="true" /> {saving ? 'Saving...' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <dl className="mt-5 grid grid-cols-2 gap-4 rounded-2xl bg-ink-50 p-4 sm:grid-cols-4">
+            <Detail label="Qualification">{profile.qualification || 'Not specified'}</Detail>
+            <Detail label="Experience">{profile.experience_years} {Number(profile.experience_years) === 1 ? 'year' : 'years'}</Detail>
+            <Detail label="Fee a visit">₹{profile.consultation_fee}</Detail>
+            <Detail label="Room">{profile.room || 'Not set'}</Detail>
+            <div className="col-span-2 sm:col-span-4">
+              <dt className="sign text-ink-500">Bio</dt>
+              <dd className="mt-1 text-sm text-ink-700">{profile.bio || 'No bio provided.'}</dd>
+            </div>
+          </dl>
+        )}
+      </section>
+
+      {/* --- 2. Stats --- */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        {tiles.map(({ label, value, hint, icon: Icon }) => (
+          <div key={label} className="card flex items-center gap-4">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-ink-100 text-ink-700">
+              <Icon size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <p className="sign text-ink-500">{label}</p>
+              <p className="font-display text-3xl font-extrabold tabular-nums leading-tight text-ink-900">{value}</p>
+              <p className="text-xs text-ink-500">{hint}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* --- 3. Next patient and booked slots --- */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <section className="card">
+          <h2 className="font-display text-xl font-extrabold tracking-tight text-ink-900">Next up</h2>
+          {nextAppointment ? (
+            <div className="mt-4 rounded-2xl bg-go-50 p-4">
+              <div className="flex items-start gap-4">
+                <div className="shrink-0 rounded-xl bg-white px-3 py-2 text-center">
+                  <p className="font-sign text-xl font-extrabold tabular-nums leading-tight text-ink-900">
+                    {formatTime(nextAppointment.start_time)}
+                  </p>
+                  <p className="sign text-ink-600">{dayLabel(nextAppointment.date)}</p>
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-display text-lg font-extrabold text-ink-900">{nextAppointment.patient_name}</p>
+                    <StatusPill status={nextAppointment.status} />
+                  </div>
+                  <p className="text-sm text-ink-700">
+                    {formatDate(nextAppointment.date)} · {formatTimeRange(nextAppointment.start_time, nextAppointment.end_time)}
+                  </p>
+                  {nextAppointment.reason && <p className="mt-1 text-sm text-ink-600">{nextAppointment.reason}</p>}
+                  <WhereLine department={nextAppointment.department} room={nextAppointment.room} showName={false} className="mt-2" />
+                </div>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link className="btn-primary" to={`/doctor/appointments/${nextAppointment.id}/patient`}>
+                  View patient details
+                </Link>
+                <Link className="btn-secondary" to="/appointments">All appointments</Link>
+              </div>
             </div>
           ) : (
-            <p className="rounded-lg border-2 border-dashed border-gray-200 p-5 text-center text-gray-400">No booked slots yet.</p>
+            <p className="mt-4 rounded-2xl border-2 border-dashed border-ink-200 p-5 text-center text-sm text-ink-500">
+              No upcoming appointments found.
+            </p>
           )}
         </section>
 
+        <section className="card">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-xl font-extrabold tracking-tight text-ink-900">Booked slots</h2>
+            <span className="sign text-ink-500">Updates every 15 seconds</span>
+          </div>
+          <p className="mt-1 text-sm text-ink-600">Upcoming confirmed appointments.</p>
+          {stats.booked_slots?.length ? (
+            <ul className="mt-3 divide-y divide-ink-100">
+              {stats.booked_slots.map((appointment) => (
+                <li key={appointment.id} className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink-900">{appointment.patient_name}</p>
+                    <p className="text-sm text-ink-600">
+                      {formatDate(appointment.date)} · {formatTimeRange(appointment.start_time, appointment.end_time)}
+                    </p>
+                    {appointment.reason && <p className="mt-0.5 text-sm text-ink-500">Reason: {appointment.reason}</p>}
+                  </div>
+                  <Link
+                    className="shrink-0 text-sm font-bold text-go-700 underline-offset-4 hover:underline"
+                    to={`/doctor/appointments/${appointment.id}/patient`}
+                  >
+                    View patient details
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-4 rounded-2xl border-2 border-dashed border-ink-200 p-5 text-center text-sm text-ink-500">
+              No booked slots yet.
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );
