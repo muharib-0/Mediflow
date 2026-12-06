@@ -5,6 +5,7 @@ import { api, getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import DeptBadge from '../../components/DeptBadge';
 import DoctorCard from '../../components/DoctorCard';
+import { useClinic } from '../../context/ClinicContext';
 import PageHeader from '../../components/PageHeader';
 import { getErrorMessage } from '../../utils/errors';
 
@@ -15,6 +16,7 @@ function chipClass(active) {
 }
 
 export default function DoctorList() {
+  const { isSolo } = useClinic(); // one doctor: no department filter
   // The URL is the source of truth, so /doctors?department=dermatology&search=skin
   // links (from the home page and the symptom checker) open pre-filtered.
   const [params, setParams] = useSearchParams();
@@ -129,6 +131,7 @@ export default function DoctorList() {
           </button>
         </form>
 
+        {!isSolo && (
         <div role="group" aria-label="Filter by department" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto whitespace-nowrap px-4 py-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:whitespace-normal sm:px-0">
           <button
             type="button"
@@ -152,6 +155,7 @@ export default function DoctorList() {
             </button>
           ))}
         </div>
+        )}
       </div>
 
       <Alert type="error">{error}</Alert>

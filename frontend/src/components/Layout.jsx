@@ -1,6 +1,7 @@
 import { LogOut, Plus } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useClinic } from '../context/ClinicContext';
 import CalendarStatus from './CalendarStatus';
 
 const navLinkClass = ({ isActive }) =>
@@ -28,8 +29,17 @@ const NAV = {
     { to: '/manage/doctors', label: 'Doctors' },
     { to: '/manage/departments', label: 'Departments' },
     { to: '/manage/audit', label: 'Record access' },
+    { to: '/manage/settings', label: 'Settings' },
   ],
 };
+
+function navFor(user) {
+  if (!user) return [{ to: '/doctors', label: 'Find care' }];
+  const links = NAV[user.role] || [];
+  // A solo practice's doctor also runs it.
+  if (user.role === 'doctor' && user.is_clinic_admin) return [...links, { to: '/manage/settings', label: 'Practice' }];
+  return links;
+}
 
 export function homePathFor(user) {
   if (!user) return '/';
@@ -40,8 +50,10 @@ export function homePathFor(user) {
 
 export default function Layout() {
   const { user, loading, logout } = useAuth();
+  const { clinic } = useClinic();
   const navigate = useNavigate();
-  const links = user ? NAV[user.role] || [] : [{ to: '/doctors', label: 'Find care' }];
+  const links = navFor(user);
+  const brand = clinic?.name || 'mediflow';
 
   async function handleLogout() {
     await logout(); // waits for the server to revoke the refresh token
@@ -56,7 +68,7 @@ export default function Layout() {
             <span className="grid h-8 w-8 place-items-center rounded-[9px] bg-ink-900 text-white">
               <Plus size={18} strokeWidth={3} />
             </span>
-            <span className="font-display text-xl font-extrabold tracking-tight text-ink-900">mediflow</span>
+            <span className="max-w-[11rem] truncate font-display text-xl font-extrabold tracking-tight text-ink-900 sm:max-w-xs">{brand}</span>
           </Link>
 
           {/* Below xl the links get their own row (scrolls sideways on phones); xl and up: one row. */}
@@ -101,7 +113,7 @@ export default function Layout() {
 
       <footer className="border-t border-ink-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-ink-500">
-          <span>Mediflow · portfolio project</span>
+          <span>{clinic?.name ? `${clinic.name} · runs on Mediflow` : 'Mediflow'} · portfolio project</span>
           <span>Demo data only. Please don&apos;t enter real medical information.</span>
         </div>
       </footer>

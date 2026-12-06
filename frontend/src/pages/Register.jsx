@@ -15,12 +15,6 @@ const initialForm = {
   password_confirm: '',
 };
 
-// Keep "patient" out of the doctor description: tests find the radio by label text.
-const ROLES = [
-  { value: 'patient', label: 'Patient', hint: 'Book visits and keep your health record' },
-  { value: 'doctor', label: 'Doctor', hint: 'Manage your schedule and consultations' },
-];
-
 export default function Register() {
   const { register } = useAuth();
   const navigate = useNavigate();
@@ -60,43 +54,17 @@ export default function Register() {
   return (
     <section className="mx-auto w-full max-w-2xl py-4 sm:py-8">
       <div className="card p-6 sm:p-8">
-        <p className="eyebrow">New to Mediflow</p>
+        <p className="eyebrow">For patients</p>
         <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-ink-900">Create your account</h1>
-        <p className="mt-1 text-sm text-ink-600">Choose your role so the app can route you correctly.</p>
+        <p className="mt-1 text-sm text-ink-600">
+          Book visits and keep your health record in one place. Doctors don&apos;t sign up here: your clinic sends
+          you an invite.
+        </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <Alert type="error">{error}</Alert>
           <Alert type="success">{success}</Alert>
 
-          <fieldset>
-            <legend className="mb-2 block text-sm font-medium text-ink-800">I am a</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {ROLES.map((role) => {
-                const checked = form.role === role.value;
-                return (
-                  <label
-                    key={role.value}
-                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] p-4 transition ${
-                      checked ? 'border-ink-900 bg-ink-50' : 'border-ink-200 hover:border-ink-300'
-                    }`}
-                  >
-                    <input
-                      className="mt-1 h-4 w-4 accent-ink-900"
-                      type="radio"
-                      name="role"
-                      value={role.value}
-                      checked={checked}
-                      onChange={() => updateField('role', role.value)}
-                    />
-                    <span>
-                      <span className="block font-bold text-ink-900">{role.label}</span>
-                      <span className="block text-sm text-ink-600">{role.hint}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">

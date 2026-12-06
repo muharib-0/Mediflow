@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import Alert from '../../components/Alert';
 import DeptBadge from '../../components/DeptBadge';
 import PageHeader from '../../components/PageHeader';
+import { useClinic } from '../../context/ClinicContext';
 import { getErrorMessage } from '../../utils/errors';
 
 const TILES = [
@@ -16,6 +17,7 @@ const TILES = [
 ];
 
 export default function ManageOverview() {
+  const { clinic } = useClinic();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -25,6 +27,8 @@ export default function ManageOverview() {
       .catch((err) => setError(getErrorMessage(err, 'Could not load the overview.')));
   }, []);
 
+  // First run: decide hospital or solo practice before anything else.
+  if (clinic && !clinic.is_set_up) return <Navigate to="/manage/setup" replace />;
   if (error) return <Alert type="error">{error}</Alert>;
   if (!data) return <p className="text-ink-600">Loading overview...</p>;
 

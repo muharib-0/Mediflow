@@ -4,12 +4,12 @@ import { homePathFor } from './Layout';
 
 const fallbackFor = homePathFor;
 
-export default function ProtectedRoute({ children, role, redirectIncompleteDoctor = false, setupOnly = false }) {
+export default function ProtectedRoute({ children, role, clinicAdmin = false, redirectIncompleteDoctor = false, setupOnly = false }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
-    return <p className="text-slate-600">Checking your session...</p>;
+    return <p className="text-ink-600">Checking your session...</p>;
   }
 
   if (!user) {
@@ -17,6 +17,11 @@ export default function ProtectedRoute({ children, role, redirectIncompleteDocto
   }
 
   if (role && user.role !== role) {
+    return <Navigate to={fallbackFor(user)} replace />;
+  }
+
+  // Hospital admins, and the doctor who owns a solo practice.
+  if (clinicAdmin && !user.is_clinic_admin) {
     return <Navigate to={fallbackFor(user)} replace />;
   }
 

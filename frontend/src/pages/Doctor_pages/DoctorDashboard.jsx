@@ -6,6 +6,7 @@ import Alert from '../../components/Alert';
 import { WhereLine } from '../../components/DeptBadge';
 import StatusPill from '../../components/StatusPill';
 import { useAuth } from '../../context/AuthContext';
+import { useClinic } from '../../context/ClinicContext';
 import { getErrorMessage } from '../../utils/errors';
 import { formatDate, formatTime, formatTimeRange, isToday } from '../../utils/format';
 
@@ -68,6 +69,8 @@ function AvailabilityPill({ profile }) {
 }
 
 export default function DoctorDashboard() {
+  // In a hospital the admin sets department, room and fee; a solo doctor sets their own.
+  const { isSolo } = useClinic();
   const [profile, setProfile] = useState(null);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -174,7 +177,12 @@ export default function DoctorDashboard() {
     // Send the department only when it changed, so a department that has since
     // been retired doesn't block saving the rest of the profile.
     const currentDepartment = profile.department?.id != null ? String(profile.department.id) : '';
-    if (String(payload.department_id) === currentDepartment) {
+    if (!isSolo) {
+      // Set by the clinic admin; the API ignores them from a hospital doctor anyway.
+      delete payload.department_id;
+      delete payload.room;
+      delete payload.consultation_fee;
+    } else if (String(payload.department_id) === currentDepartment) {
       delete payload.department_id;
     } else {
       payload.department_id = payload.department_id === '' ? null : Number(payload.department_id);
@@ -239,7 +247,8 @@ export default function DoctorDashboard() {
                   <WhereLine department={profile.department} room={profile.room} />
                 ) : (
                   <span className="sign text-caution-700">
-                    No department yet{profile.room ? ` · ${profile.room}` : ''}
+                    {isSolo ? 'No specialty set yet' : 'Your clinic admin will assign your department'}
+                    {profile.room ? ` · ${profile.room}` : ''}
                   </span>
                 )}
               </div>
@@ -260,18 +269,33 @@ export default function DoctorDashboard() {
             <Hourglass size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
             <p>
               <span className="font-bold">Your profile is waiting for approval.</span> Patients can&apos;t see or book
-              you until a Mediflow admin has verified your credentials.
+              you until your clinic admin has checked your credentials.
             </p>
           </div>
         )}
 
         {isEditing && editFormData ? (
           <form onSubmit={handleSaveProfile} className="mt-5 space-y-4 rounded-2xl border border-ink-200 bg-ink-50 p-4 sm:p-5">
+            {!isSolo && (
+              <div className="rounded-2xl border border-ink-200 bg-white p-4">
+                <p className="sign mb-2 text-ink-500">Set by your clinic</p>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-800">
+                  {profile.department
+                    ? <WhereLine department={profile.department} room={profile.room} />
+                    : <span>Department not assigned yet</span>}
+                  <span>
+                    ₹{profile.consultation_fee} a visit{profile.fee_grade ? ` · ${profile.fee_grade.name}` : ''}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-ink-500">Ask your clinic admin if your department, room or fee should change.</p>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {isSolo && (
               <Field
-                label="Department"
+                label="Specialty"
                 htmlFor="department_id"
-                hint={departmentsError || 'Patients find you by department.'}
+                hint={departmentsError || 'Patients find you by specialty.'}
               >
                 <select
                   id="department_id"
@@ -288,6 +312,8 @@ export default function DoctorDashboard() {
                   ))}
                 </select>
               </Field>
+              )}
+              {isSolo && (
               <Field label="Room" htmlFor="room" hint="Where patients go on the day.">
                 <input
                   id="room"
@@ -300,6 +326,7 @@ export default function DoctorDashboard() {
                   className="field"
                 />
               </Field>
+              )}
               <Field label="Qualification" htmlFor="qualification">
                 <input
                   id="qualification"
@@ -323,6 +350,7 @@ export default function DoctorDashboard() {
                   className="field"
                 />
               </Field>
+              {isSolo && (
               <Field label="Consultation fee (₹)" htmlFor="consultation_fee">
                 <input
                   id="consultation_fee"
@@ -335,7 +363,8 @@ export default function DoctorDashboard() {
                   className="field"
                 />
               </Field>
-              {selectedDepartment && (
+              )}
+              {isSolo && selectedDepartment && (
                 <div className="self-end pb-1">
                   <p className="sign mb-1.5 text-ink-500">Patients will see</p>
                   <WhereLine department={selectedDepartment} room={editFormData.room} />
@@ -373,7 +402,7 @@ export default function DoctorDashboard() {
           <dl className="mt-5 grid grid-cols-2 gap-4 rounded-2xl bg-ink-50 p-4 sm:grid-cols-4">
             <Detail label="Qualification">{profile.qualification || 'Not specified'}</Detail>
             <Detail label="Experience">{profile.experience_years} {Number(profile.experience_years) === 1 ? 'year' : 'years'}</Detail>
-            <Detail label="Fee a visit">₹{profile.consultation_fee}</Detail>
+            <Detail label="Fee a visit">₹{profile.consultation_fee}{profile.fee_grade ? ` · ${profile.fee_grade.name}` : ''}</Detail>
             <Detail label="Room">{profile.room || 'Not set'}</Detail>
             <div className="col-span-2 sm:col-span-4">
               <dt className="sign text-ink-500">Bio</dt>

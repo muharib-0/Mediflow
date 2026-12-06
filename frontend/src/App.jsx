@@ -13,10 +13,13 @@ import PatientDetail from './pages/Doctor_pages/PatientDetail';
 import PatientHistory from './pages/Doctor_pages/PatientHistory';
 import Home from './pages/Home';
 import Login from './pages/Login';
+import AcceptInvite from './pages/AcceptInvite';
 import AuditLog from './pages/manage/AuditLog';
 import ManageDepartments from './pages/manage/ManageDepartments';
 import ManageDoctors from './pages/manage/ManageDoctors';
 import ManageOverview from './pages/manage/ManageOverview';
+import ManageSettings from './pages/manage/ManageSettings';
+import ManageSetup from './pages/manage/ManageSetup';
 import PatientDashboard from './pages/patients_pages/PatientDashboard';
 import ProfileSetup from './pages/patients_pages/ProfileSetup';
 import Register from './pages/Register';
@@ -31,6 +34,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/accept-invite" element={<AcceptInvite />} />
         <Route path="/calendar/callback" element={<ProtectedRoute><CalendarCallback /></ProtectedRoute>} />
         <Route path="/doctors" element={<DoctorDirectoryRoute><DoctorList /></DoctorDirectoryRoute>} />
         <Route path="/doctors/:id" element={<DoctorDirectoryRoute><DoctorDetail /></DoctorDirectoryRoute>} />
@@ -110,6 +114,8 @@ export default function App() {
         <Route path="/manage/doctors" element={<ProtectedRoute role="admin"><ManageDoctors /></ProtectedRoute>} />
         <Route path="/manage/departments" element={<ProtectedRoute role="admin"><ManageDepartments /></ProtectedRoute>} />
         <Route path="/manage/audit" element={<ProtectedRoute role="admin"><AuditLog /></ProtectedRoute>} />
+        <Route path="/manage/setup" element={<ProtectedRoute role="admin"><ManageSetup /></ProtectedRoute>} />
+        <Route path="/manage/settings" element={<ProtectedRoute clinicAdmin><ManageSettings /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

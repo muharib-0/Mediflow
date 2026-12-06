@@ -1,9 +1,11 @@
 import { ArrowRight, CalendarCheck, Search, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, getAllPages } from '../api/client';
 import DeptBadge from '../components/DeptBadge';
+import DoctorCard from '../components/DoctorCard';
 import { useAuth } from '../context/AuthContext';
+import { useClinic } from '../context/ClinicContext';
 
 // A real sequence, so it stays a numbered list.
 const STEPS = [
@@ -30,7 +32,14 @@ function greetingFor(date = new Date()) {
 
 export default function Home() {
   const { user } = useAuth();
+  const { clinic, isSolo } = useClinic();
   const navigate = useNavigate();
+  // A solo practice has one doctor: show them instead of departments and search.
+  const [soloDoctors, setSoloDoctors] = useState([]);
+
+  useEffect(() => {
+    if (isSolo && user?.role !== 'doctor') getAllPages('/api/doctors/').then(setSoloDoctors).catch(() => {});
+  }, [isSolo, user?.role]);
   const [query, setQuery] = useState('');
   const [departments, setDepartments] = useState([]);
   const [departmentsLoading, setDepartmentsLoading] = useState(true);
@@ -74,9 +83,18 @@ export default function Home() {
             <p className="eyebrow mb-3">Outpatient care</p>
           )}
           <h1 className="font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-ink-900 sm:text-5xl">
-            Who would you like to see?
+            {isSolo ? `Book a visit at ${clinic.name}` : 'Who would you like to see?'}
           </h1>
 
+          {isSolo ? (
+            <div className="mt-6 grid gap-4">
+              {soloDoctors.map((doctor) => <DoctorCard key={doctor.id} doctor={doctor} />)}
+              {soloDoctors.length === 0 && (
+                <p className="panel text-ink-600">The doctor isn&apos;t taking bookings online right now.</p>
+              )}
+            </div>
+          ) : (
+          <>
           <form
             role="search"
             onSubmit={handleSearch}
@@ -148,15 +166,17 @@ export default function Home() {
             </Link>
             .
           </p>
+          </>
+          )}
         </div>
 
         <aside className="card p-6">
           <p className="eyebrow">How it works</p>
           <h2 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-ink-900">
-            From search to the right room
+            {isSolo ? 'From booking to your visit' : 'From search to the right room'}
           </h2>
           <ol className="mt-5 space-y-4">
-            {STEPS.map((step, index) => (
+            {(isSolo ? STEPS.slice(1) : STEPS).map((step, index) => (
               <li key={step.title} className="flex gap-3">
                 <span
                   className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink-900 font-sign text-sm font-extrabold text-white"
@@ -196,19 +216,22 @@ export default function Home() {
         <div>
           <p className="eyebrow">Safe by design</p>
           <h2 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-ink-900">
-            Trusted doctors, protected records.
+            {isSolo ? 'Your records stay private.' : 'Trusted doctors, protected records.'}
           </h2>
           <p className="mt-4 leading-7 text-ink-600">
-            Every doctor is approved by the clinic before patients can find them, and a patient&apos;s medical
-            records are only visible to the doctor treating them. Every view is logged.
+            {isSolo
+              ? 'Your medical profile is only visible to your doctor, and only for a visit you have booked. Every view is logged.'
+              : 'Every doctor is approved by the clinic before patients can find them, and a patient’s medical records are only visible to the doctor treating them. Every view is logged.'}
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-2xl bg-ink-50 p-5">
             <ShieldCheck className="text-go-700" size={22} aria-hidden="true" />
-            <h3 className="mt-3 font-bold text-ink-900">Verified doctors</h3>
+            <h3 className="mt-3 font-bold text-ink-900">{isSolo ? 'Every view logged' : 'Verified doctors'}</h3>
             <p className="mt-2 text-sm leading-6 text-ink-600">
-              Doctors appear in search only after the clinic has checked their credentials.
+              {isSolo
+                ? 'Each time your record is opened, the time and the visit are written to a log that can’t be edited.'
+                : 'Doctors appear in search only after the clinic has checked their credentials.'}
             </p>
           </div>
           <div className="rounded-2xl bg-ink-50 p-5">
