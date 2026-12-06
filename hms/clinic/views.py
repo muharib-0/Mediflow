@@ -80,6 +80,12 @@ class ManageDoctorViewSet(viewsets.mixins.ListModelMixin, viewsets.mixins.Retrie
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         doctor = self.get_object()
+        if not doctor.has_completed_setup:
+            # The qualification is the credential the admin is checking.
+            return Response(
+                {'detail': "This doctor hasn't filled in their qualification yet, so there is nothing to check."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if not doctor.department_id:
             return Response(
                 {'detail': 'Assign a department before approving, so patients can find this doctor.'},

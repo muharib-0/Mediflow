@@ -103,6 +103,11 @@ class DoctorProfile(models.Model):
         return f"Dr. {self.user.get_full_name()}"
 
     @property
+    def has_completed_setup(self):
+        """False while the profile still holds the placeholder made before the doctor's first save."""
+        return bool(self.qualification.strip()) and self.qualification != 'Not specified'
+
+    @property
     def is_bookable(self):
         """Patients may book this doctor only if approved and currently accepting patients."""
         return self.is_verified and self.is_available

@@ -56,6 +56,18 @@ class DoctorApprovalTests(ClinicFixture):
         self.doctor.refresh_from_db()
         self.assertFalse(self.doctor.is_verified)
 
+    def test_approval_needs_a_finished_profile(self):
+        self.doctor.qualification = 'Not specified'  # placeholder from before the doctor's first save
+        self.doctor.department = self.derm
+        self.doctor.save()
+
+        response = self.client.post(f'/api/manage/doctors/{self.doctor.id}/approve/')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('qualification', response.data['detail'])
+        self.doctor.refresh_from_db()
+        self.assertFalse(self.doctor.is_verified)
+
     def test_assign_department_then_approve_then_revoke(self):
         patch = self.client.patch(f'/api/manage/doctors/{self.doctor.id}/',
                                   {'department_id': self.derm.id, 'room': 'Room 214'}, format='json')

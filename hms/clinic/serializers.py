@@ -38,12 +38,14 @@ class ManageDoctorSerializer(serializers.ModelSerializer):
     department_id = serializers.PrimaryKeyRelatedField(
         source='department', queryset=Department.objects.all(), write_only=True, required=False, allow_null=True,
     )
+    has_completed_setup = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = DoctorProfile
         fields = [
             'id', 'full_name', 'email', 'phone_number', 'joined', 'department', 'department_id', 'room',
             'qualification', 'experience_years', 'consultation_fee', 'is_available', 'is_verified', 'verified_at',
+            'has_completed_setup',
         ]
         # Approval goes through the explicit approve/revoke actions, never a PATCH.
         read_only_fields = [
