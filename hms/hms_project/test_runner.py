@@ -29,6 +29,11 @@ class EagerCeleryTestRunner(DiscoverRunner):
         # resets Django's cache connections.
         self._cache_override = override_settings(
             CACHES={'default': {'BACKEND': 'django.core.cache.backends.dummy.DummyCache'}},
+            # No collectstatic in tests, so no manifest of hashed file names.
+            STORAGES={
+                'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+                'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+            },
         )
         self._cache_override.enable()
 

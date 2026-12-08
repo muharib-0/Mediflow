@@ -33,9 +33,12 @@ cryptography==50.0.0
 django==5.2.16
     # via
     #   -r requirements.in
+    #   django-anymail
     #   django-cors-headers
     #   djangorestframework
     #   djangorestframework-simplejwt
+django-anymail==12.0
+    # via -r requirements.in
 django-cors-headers==4.9.0
     # via -r requirements.in
 djangorestframework==3.17.1
@@ -61,6 +64,8 @@ google-auth-oauthlib==1.4.0
     # via -r requirements.in
 googleapis-common-protos==1.75.0
     # via google-api-core
+gunicorn==23.0.0
+    # via -r requirements.in
 httplib2==0.32.0
     # via
     #   google-api-python-client
@@ -72,7 +77,9 @@ kombu==5.7.0
 oauthlib==3.3.1
     # via requests-oauthlib
 packaging==26.3
-    # via kombu
+    # via
+    #   gunicorn
+    #   kombu
 pillow==12.3.0
     # via -r requirements.in
 prompt-toolkit==3.0.53
@@ -105,6 +112,7 @@ redis==7.2.1
 requests==2.34.2
     # via
     #   -r requirements.in
+    #   django-anymail
     #   google-api-core
     #   requests-oauthlib
 requests-oauthlib==2.0.0
@@ -125,7 +133,9 @@ tzlocal==5.4.5
 uritemplate==4.2.0
     # via google-api-python-client
 urllib3==2.7.0
-    # via requests
+    # via
+    #   django-anymail
+    #   requests
 vine==5.1.0
     # via
     #   amqp
@@ -133,3 +143,5 @@ vine==5.1.0
     #   kombu
 wcwidth==0.9.6
     # via prompt-toolkit
+whitenoise==6.9.0
+    # via -r requirements.in
