@@ -72,3 +72,56 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  docker:
+    # Builds the exact image Render deploys, starts it with production settings
+    # against a real Postgres, and checks that it answers. A Dockerfile that
+    # builds but can't start (a broken CMD, collectstatic, missing package)
+    # fails here instead of on Render.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: hms_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the API image (hms/Dockerfile)
+        run: docker build -t mediflow-api:ci ./hms
+      - name: Start it with production settings
+        # --network host: the container reaches the Postgres service on localhost:5432.
+        # SECURE_SSL_REDIRECT=false only because CI has no HTTPS (Render does).
+        run: >-
+          docker run -d --name api --network host
+          -e DEBUG=false
+          -e SECRET_KEY=ci-only-not-a-real-secret-0123456789abcdefghijklmnopqrstuvwxyz
+          -e ALLOWED_HOSTS=localhost
+          -e SECURE_SSL_REDIRECT=false
+          -e "DATABASE_URL=postgresql://postgres:postgres@localhost:5432/hms_db?sslmode=disable"
+          mediflow-api:ci
+      - name: Smoke test (migrate ran, gunicorn answers, WhiteNoise serves admin CSS)
+        run: |
+          for attempt in $(seq 1 30); do
+            curl -fs -o /dev/null http://localhost:8000/admin/login/ && break
+            sleep 2
+          done
+          # The Django admin login page renders (migrations applied, gunicorn up).
+          page=$(curl -fs http://localhost:8000/admin/login/)
+          echo "$page" | grep -q csrfmiddlewaretoken
+          # Its stylesheet is served by WhiteNoise from the hashed collectstatic output.
+          css=$(echo "$page" | grep -o '/static/admin/css/[^"]*\.css' | head -1)
+          test -n "$css"
+          curl -fs -o /dev/null "http://localhost:8000$css"
+          # The API answers: without a clinic header it asks which clinic (400).
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/clinic/)" = "400"
+          echo "Image boots and serves the API and admin static files."
+      - name: Container logs
+        if: always()
+        run: docker logs api
