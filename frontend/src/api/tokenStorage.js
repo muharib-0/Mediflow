@@ -1,46 +1,32 @@
-const ACCESS_KEY = 'mediflow_access_token';
-const REFRESH_KEY = 'mediflow_refresh_token';
+import { CLINIC_SLUG } from '../tenant';
+
+// Tokens are kept per clinic (and separately for the provider panel): logging
+// in to one clinic in this browser doesn't log you out of another, and a
+// clinic's token is never sent to a different clinic.
+const keysFor = (space) => ({ access: `mediflow.${space}.access`, refresh: `mediflow.${space}.refresh` });
+const KEYS = keysFor(CLINIC_SLUG || 'provider');
 
 export function getAccessToken() {
-  return localStorage.getItem(ACCESS_KEY);
+  return localStorage.getItem(KEYS.access);
 }
 
 export function getRefreshToken() {
-  return localStorage.getItem(REFRESH_KEY);
+  return localStorage.getItem(KEYS.refresh);
 }
 
 export function setTokens({ access, refresh }) {
-  if (access) localStorage.setItem(ACCESS_KEY, access);
-  if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
+  if (access) localStorage.setItem(KEYS.access, access);
+  if (refresh) localStorage.setItem(KEYS.refresh, refresh);
+}
+
+/** Store tokens for another clinic, e.g. right after /setup, before going to /c/<slug>/. */
+export function setTokensForClinic(slug, { access, refresh }) {
+  const keys = keysFor(slug);
+  localStorage.setItem(keys.access, access);
+  localStorage.setItem(keys.refresh, refresh);
 }
 
 export function clearTokens() {
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
-}
-
-
-
-export async function fetchWithAuth(url, options = {}) {
-  // 1. Get the token using your exact function
-  const token = getAccessToken(); 
-  
-  // 2. Set up the headers
-  const headers = {
-    'Content-Type': 'application/json',
-    ...options.headers,
-  };
-
-  // 3. Attach the token if it exists
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  // 4. Make the request
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
-
-  return response;
+  localStorage.removeItem(KEYS.access);
+  localStorage.removeItem(KEYS.refresh);
 }

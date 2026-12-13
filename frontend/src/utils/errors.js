@@ -14,6 +14,3 @@ export function getErrorMessage(error, fallback = 'Something went wrong. Please 
   return fallback;
 }
 
-export function unwrapResults(data) {
-  return Array.isArray(data) ? data : data?.results ?? [];
-}

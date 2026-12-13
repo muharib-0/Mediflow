@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Alert from '../components/Alert';
 import { useAuth } from '../context/AuthContext';
+import { useClinic } from '../context/ClinicContext';
 import { getErrorMessage } from '../utils/errors';
 
 const initialForm = {
   email: '',
-  username: '',
   first_name: '',
   last_name: '',
   role: 'patient',
@@ -16,6 +16,7 @@ const initialForm = {
 };
 
 export default function Register() {
+  const { clinic } = useClinic();
   const { register } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState(initialForm);
@@ -24,22 +25,12 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false);
 
   function updateField(field, value) {
-  setForm((current) => {
-    // 1. First, create the new state with the updated field
-    const nextForm = { 
-      ...current, 
-      [field]: value 
-    };
-    
-    // 2. Then, only apply the auto-fill magic if they are typing in the email field 
-    // and haven't set a username yet
-    if (field === 'email' && !current.username) {
-      nextForm.username = value;
-    }
-    
-    return nextForm;
-  });
-}
+    setForm((current) => {
+      const nextForm = { ...current, [field]: value };
+      return nextForm;
+    });
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
@@ -48,8 +39,8 @@ export default function Register() {
 
     try {
       await register(form);
-      setSuccess('Registration successful. You can log in now.');
-      setTimeout(() => navigate('/login'), 700);
+      setSuccess('Registration successful. Check your email for the verification code.');
+      setTimeout(() => navigate(`/verify-email?email=${encodeURIComponent(form.email)}`), 700);
     } catch (err) {
       setError(getErrorMessage(err, 'Could not create your account.'));
     } finally {
@@ -58,73 +49,61 @@ export default function Register() {
   }
 
   return (
-    <section className="mx-auto max-w-2xl">
-      <div className="card">
-        <h1 className="text-2xl font-bold">Create your account</h1>
-        <p className="mt-1 text-sm text-slate-600">Choose your role so the app can route you correctly.</p>
+    <section className="mx-auto w-full max-w-2xl py-4 sm:py-8">
+      <div className="card p-6 sm:p-8">
+        <p className="eyebrow">Patients of {clinic?.name || 'this clinic'}</p>
+        <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-ink-900">Create your account</h1>
+        <p className="mt-1 text-sm text-ink-600">
+          Book visits and keep your health record in one place. Doctors don&apos;t sign up here: your clinic sends
+          you an invite.
+        </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <Alert type="error">{error}</Alert>
           <Alert type="success">{success}</Alert>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">First name</span>
-              <input className="field" value={form.first_name} onChange={(e) => updateField('first_name', e.target.value)} required />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">Last name</span>
-              <input className="field" value={form.last_name} onChange={(e) => updateField('last_name', e.target.value)} required />
-            </label>
-          </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-sm font-medium">Email</span>
-              <input className="field" type="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} required />
+              <span className="mb-1 block text-sm font-medium text-ink-800">First name</span>
+              <input className="field" autoComplete="given-name" value={form.first_name} onChange={(e) => updateField('first_name', e.target.value)} required />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm font-medium">Username</span>
-              <input className="field" value={form.username} onChange={(e) => updateField('username', e.target.value)} required />
+              <span className="mb-1 block text-sm font-medium text-ink-800">Last name</span>
+              <input className="field" autoComplete="family-name" value={form.last_name} onChange={(e) => updateField('last_name', e.target.value)} required />
             </label>
-          </div>
-
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium">Phone number</span>
-            <input className="field" value={form.phone_number} onChange={(e) => updateField('phone_number', e.target.value)} />
-          </label>
-
-          <div>
-            <span className="mb-2 block text-sm font-medium">I am a</span>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {['patient', 'doctor'].map((role) => (
-                <label key={role} className={`rounded-xl border p-4 ${form.role === role ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
-                  <input className="mr-2" type="radio" checked={form.role === role} onChange={() => updateField('role', role)} />
-                  <span className="capitalize">{role}</span>
-                </label>
-              ))}
-            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-sm font-medium">Password</span>
-              <input className="field" type="password" value={form.password} onChange={(e) => updateField('password', e.target.value)} required />
+              <span className="mb-1 block text-sm font-medium text-ink-800">Email</span>
+              <input className="field" type="email" autoComplete="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} required />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm font-medium">Confirm password</span>
-              <input className="field" type="password" value={form.password_confirm} onChange={(e) => updateField('password_confirm', e.target.value)} required />
+              <span className="mb-1 block text-sm font-medium text-ink-800">Phone number</span>
+              <input className="field" type="tel" autoComplete="tel" value={form.phone_number} onChange={(e) => updateField('phone_number', e.target.value)} />
             </label>
           </div>
 
-          <button className="btn-primary w-full" disabled={submitting}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-ink-800">Password</span>
+              <input className="field" type="password" autoComplete="new-password" value={form.password} onChange={(e) => updateField('password', e.target.value)} required />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-ink-800">Confirm password</span>
+              <input className="field" type="password" autoComplete="new-password" value={form.password_confirm} onChange={(e) => updateField('password_confirm', e.target.value)} required />
+            </label>
+          </div>
+
+          <button className="btn-primary w-full py-3" disabled={submitting}>
             {submitting ? 'Creating account...' : 'Register'}
           </button>
         </form>
 
-        <p className="mt-5 text-center text-sm text-slate-600">
+        <p className="mt-6 border-t border-ink-100 pt-5 text-center text-sm text-ink-600">
           Already registered?{' '}
-          <Link to="/login" className="font-semibold text-brand-700">
+          <Link to="/login" className="font-semibold text-ink-900 underline underline-offset-4">
             Login
           </Link>
         </p>

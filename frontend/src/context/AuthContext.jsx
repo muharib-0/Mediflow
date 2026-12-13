@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
-import { clearTokens, getAccessToken, setTokens } from '../api/tokenStorage';
+import { clearTokens, getAccessToken, getRefreshToken, setTokens } from '../api/tokenStorage';
 
 const AuthContext = createContext(null);
 
@@ -8,7 +8,17 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    // Revoke the refresh token on the server; clearing localStorage alone
+    // would leave a copied token valid for 7 days.
+    const refresh = getRefreshToken();
+    if (refresh) {
+      try {
+        await api.post('/api/accounts/logout/', { refresh });
+      } catch {
+        // Already expired or revoked: nothing left to revoke.
+      }
+    }
     clearTokens();
     setUser(null);
   }, []);

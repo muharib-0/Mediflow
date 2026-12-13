@@ -2,6 +2,7 @@ from datetime import date
 
 from rest_framework import serializers
 
+from doctors.serializers import DepartmentSerializer
 from .models import Appointment, AppointmentPrescription
 from patients.models import PatientProfile
 
@@ -42,19 +43,32 @@ class AppointmentSerializer(serializers.ModelSerializer):
     start_time = serializers.TimeField(read_only=True)
     end_time = serializers.TimeField(read_only=True)
     prescription = serializers.SerializerMethodField()
+    department = serializers.SerializerMethodField()
+    room = serializers.SerializerMethodField()
 
     class Meta:
         model = Appointment
         fields = [
             'id', 'status', 'reason', 'notes',
             'doctor_name', 'patient_name', 'date', 'start_time', 'end_time',
-            'prescription',
+            'department', 'room', 'prescription',
             'created_at', 'cancelled_at',
         ]
         read_only_fields = fields
 
     def get_doctor_name(self, obj):
         return f"Dr. {obj.doctor.get_full_name()}"
+
+    def _doctor_profile(self, obj):
+        return getattr(obj.availability.doctor, 'doctor_profile', None)
+
+    def get_department(self, obj):
+        profile = self._doctor_profile(obj)
+        return DepartmentSerializer(profile.department).data if profile and profile.department_id else None
+
+    def get_room(self, obj):
+        profile = self._doctor_profile(obj)
+        return profile.room if profile else ''
 
     def get_prescription(self, obj):
         prescription = getattr(obj, 'prescription', None)
@@ -86,14 +100,31 @@ class BookAppointmentSerializer(serializers.Serializer):
     """Input for POST /api/appointments/book/<slot_id>/ — the slot itself
     comes from the URL, this just carries the patient-supplied reason."""
 
-    reason = serializers.CharField(required=False, allow_blank=True, default='')
+    reason = serializers.CharField(required=False, allow_blank=True, default='', max_length=1000)
 
 
 class MarkAppointmentStatusSerializer(serializers.Serializer):
-    """Input for POST /api/appointments/<id>/status/ — doctor-only."""
+    """Input for POST /api/appointments/<id>/status/ — doctor-only.
 
-    status = serializers.ChoiceField(choices=['confirmed', 'checked_in', 'in_progress', 'completed', 'no_show'])
-    notes = serializers.CharField(required=False, allow_blank=True, default='')
+    'confirmed' isn't accepted: statuses only move forward (see
+    Appointment.ALLOWED_TRANSITIONS).
+    """
+
+    status = serializers.ChoiceField(choices=['checked_in', 'in_progress', 'completed', 'no_show'])
+    notes = serializers.CharField(required=False, allow_blank=True, default='', max_length=5000)
+
+
+class PrescriptionInputSerializer(serializers.Serializer):
+    """Input for POST /api/appointments/<id>/prescription/."""
+
+    diagnosis = serializers.CharField(required=False, allow_blank=True, default='', max_length=2000, trim_whitespace=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default='', max_length=5000, trim_whitespace=True)
+    medications = MedicationEntrySerializer(many=True, required=False, default=list)
+
+    def validate(self, attrs):
+        if not (attrs['diagnosis'] or attrs['notes'] or attrs['medications']):
+            raise serializers.ValidationError('Provide at least a diagnosis, notes, or one medication.')
+        return attrs
 
 
 class DoctorPatientDetailSerializer(serializers.Serializer):

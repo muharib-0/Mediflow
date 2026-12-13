@@ -1,24 +1,49 @@
 from datetime import datetime, timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError
-from django.db.models import Q
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError, Q
 from django.utils import timezone
-from rest_framework import generics, permissions
+from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsDoctor
+from hms_project.tenancy import current_clinic
 from appointments.models import Appointment
 from appointments.serializers import AppointmentSerializer
-from .models import Availability, DoctorProfile
-from .serializers import AvailabilitySerializer, BulkAvailabilitySerializer, DoctorProfileSerializer
+from .models import Availability, Department, DoctorProfile
+from .serializers import (
+    AvailabilitySerializer, BulkAvailabilitySerializer, DepartmentSerializer, DoctorProfileSerializer,
+    PublicDoctorProfileSerializer,
+)
+
+
+def bookable_doctors(clinic):
+    """The clinic's doctors patients may see and book: approved, accepting
+    patients, with an active account and a finished profile (an invited doctor
+    who hasn't set up yet has only the "Not specified" placeholder)."""
+    return (
+        DoctorProfile.objects.filter(user__clinic=clinic, is_verified=True, is_available=True, user__is_active=True)
+        .exclude(qualification='Not specified')
+        .select_related('user', 'department')
+    )
+
+
+class DepartmentListView(generics.ListAPIView):
+    """GET /api/departments/ -- the clinic's active departments (small list, not paginated)."""
+    serializer_class = DepartmentSerializer
+    permission_classes = [permissions.AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Department.objects.filter(clinic=current_clinic(self.request), is_active=True)
 
 
 class DoctorListView(generics.ListAPIView):
     """GET /api/doctors/ lists available doctors for patient browsing."""
-    serializer_class = DoctorProfileSerializer
+    serializer_class = PublicDoctorProfileSerializer
     permission_classes = [permissions.AllowAny]
 
     def initial(self, request, *args, **kwargs):
@@ -27,12 +52,12 @@ class DoctorListView(generics.ListAPIView):
             raise PermissionDenied('Doctors cannot browse the doctor directory.')
 
     def get_queryset(self):
-        queryset = DoctorProfile.objects.filter(is_available=True).select_related('user')
-        specialization = self.request.query_params.get('specialization')
+        queryset = bookable_doctors(current_clinic(self.request))
+        department = self.request.query_params.get('department')  # department slug
         search = self.request.query_params.get('search')
 
-        if specialization:
-            queryset = queryset.filter(specialization=specialization)
+        if department:
+            queryset = queryset.filter(department__slug=department, department__is_active=True)
 
         if search:
             queryset = queryset.filter(
@@ -40,6 +65,8 @@ class DoctorListView(generics.ListAPIView):
                 | Q(user__last_name__icontains=search)
                 | Q(qualification__icontains=search)
                 | Q(bio__icontains=search)
+                | Q(department__name__icontains=search)
+                | Q(department__patient_label__icontains=search)  # "skin" finds Dermatology
             )
 
         return queryset.order_by('user__first_name', 'user__last_name', 'id')
@@ -47,9 +74,11 @@ class DoctorListView(generics.ListAPIView):
 
 class DoctorDetailView(generics.RetrieveAPIView):
     """GET /api/doctors/<id>/ returns a doctor's public profile."""
-    serializer_class = DoctorProfileSerializer
+    serializer_class = PublicDoctorProfileSerializer
     permission_classes = [permissions.AllowAny]
-    queryset = DoctorProfile.objects.filter(is_available=True).select_related('user')
+
+    def get_queryset(self):
+        return bookable_doctors(current_clinic(self.request))
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
@@ -75,8 +104,7 @@ class DoctorDashboardView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
 
     def get(self, request):
-        Availability.delete_expired_slots(doctor=request.user)
-        today = timezone.now().date()
+        today = timezone.localdate()
         appointments = Appointment.objects.filter(
             availability__doctor=request.user,
             status='confirmed',
@@ -113,8 +141,8 @@ class MyAvailabilityListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
 
     def get_queryset(self):
-        Availability.delete_expired_slots(doctor=self.request.user)
-        return Availability.objects.filter(doctor=self.request.user)
+        # Slots that are still running or upcoming; past ones aren't actionable.
+        return Availability.objects.filter(doctor=self.request.user).not_ended()
 
     def perform_create(self, serializer):
         try:
@@ -177,10 +205,24 @@ class MyAvailabilityDetailView(generics.RetrieveDestroyAPIView):
     """GET/DELETE /api/doctors/me/availability/<id>/ for doctor-owned slots."""
     serializer_class = AvailabilitySerializer
     permission_classes = [permissions.IsAuthenticated, IsDoctor]
+    in_use_message = 'This slot has a booking or appointment history, so it cannot be deleted.'
 
     def get_queryset(self):
-        Availability.delete_expired_slots(doctor=self.request.user)
         return Availability.objects.filter(doctor=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        slot = self.get_object()  # 404 for another doctor's slot
+        with transaction.atomic():
+            # Same row lock the booking code takes, so a patient can't book
+            # this slot between the check below and the delete.
+            slot = Availability.objects.select_for_update().get(pk=slot.pk)
+            if slot.is_booked or slot.appointments.exists():
+                return Response({'detail': self.in_use_message}, status=status.HTTP_409_CONFLICT)
+            try:
+                slot.delete()
+            except ProtectedError:
+                return Response({'detail': self.in_use_message}, status=status.HTTP_409_CONFLICT)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PublicAvailabilityListView(generics.ListAPIView):
@@ -189,17 +231,14 @@ class PublicAvailabilityListView(generics.ListAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        Availability.delete_expired_slots()
-        queryset = Availability.objects.filter(
+        # Only slots that are genuinely still bookable. This is a read: expired
+        # slots are filtered out here and deleted by the nightly cleanup task.
+        queryset = Availability.objects.not_started().filter(
+            clinic=current_clinic(self.request),
             is_booked=False,
             doctor__doctor_profile__is_available=True,
+            doctor__doctor_profile__is_verified=True,
         ).select_related('doctor', 'doctor__doctor_profile')
-        now = timezone.localtime()
-        # Date-only filtering exposed slots earlier today which then failed at
-        # booking time. Only return slots that are genuinely still bookable.
-        queryset = queryset.filter(
-            Q(date__gt=now.date()) | Q(date=now.date(), start_time__gt=now.time())
-        )
         doctor_id = self.request.query_params.get('doctor_id')
 
         if doctor_id:

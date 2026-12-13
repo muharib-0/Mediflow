@@ -1,142 +1,131 @@
+"""
+AWS Lambda that sends Mediflow's transactional emails over SMTP.
+
+Only the Django backend may call it: every request must carry
+`Authorization: Bearer <EMAIL_SERVICE_TOKEN>`. Without that check the public
+API Gateway URL would let anyone send email that appears to come from
+Mediflow (an open relay).
+
+Request body:
+    {"action": "BOOKING_CONFIRMATION" | "APPOINTMENT_CANCELLED",
+     "to_email": "...", "patient_name": "...", "doctor_name": "...",
+     "appointment_date": "...", "appointment_time": "..."}
+"""
+import hmac
 import json
+import logging
 import os
+import re
 import smtplib
 from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+from html import escape
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+
+def _response(status_code, body):
+    return {'statusCode': status_code, 'body': json.dumps(body)}
+
+
+def _is_authorized(event):
+    expected = os.environ.get('EMAIL_SERVICE_TOKEN', '')
+    if not expected:
+        return False  # fail closed: an unconfigured token must not mean "open"
+    headers = {k.lower(): v for k, v in (event.get('headers') or {}).items()}
+    supplied = headers.get('authorization', '')
+    # compare_digest takes the same time whether or not the strings match,
+    # so the token can't be guessed character by character from response times.
+    return hmac.compare_digest(supplied, f'Bearer {expected}')
+
 
 def send_email(event, context):
-    """
-    AWS Lambda handler for sending emails.
-    Expected payload:
-    {
-        "action": "SIGNUP_WELCOME" | "BOOKING_CONFIRMATION",
-        "to_email": "recipient@example.com",
-        ... other fields based on action
-    }
-    """
+    if not _is_authorized(event):
+        return _response(401, {'error': 'Unauthorized'})
+
     try:
-        # Parse body
-        body = json.loads(event.get('body', '{}'))
-        
-        action = body.get('action')
-        to_email = body.get('to_email')
-        
-        if not action or not to_email:
-            return {
-                'statusCode': 400,
-                'body': json.dumps({'error': 'Missing action or to_email'})
-            }
-        
-        # Get email content based on action
-        subject, html_content = get_email_content(action, body)
-        
-        if not subject:
-            return {
-                'statusCode': 400,
-                'body': json.dumps({'error': 'Invalid action'})
-            }
-            
-        # Send email
-        success = send_smtp_email(to_email, subject, html_content)
-        
-        if success:
-            return {
-                'statusCode': 200,
-                'body': json.dumps({'message': 'Email sent successfully'})
-            }
-        else:
-            return {
-                'statusCode': 500,
-                'body': json.dumps({'error': 'Failed to send email'})
-            }
-            
-    except Exception as e:
-        return {
-            'statusCode': 500,
-            'body': json.dumps({'error': str(e)})
-        }
+        body = json.loads(event.get('body') or '{}')
+    except json.JSONDecodeError:
+        return _response(400, {'error': 'Body must be JSON'})
 
-def get_email_content(action, data):
-    """Generate email subject and body based on action."""
-    if action == 'SIGNUP_WELCOME':
-        subject = 'Welcome to HMS - Your Healthcare Partner'
-        name = data.get('user_name', 'User')
-        role = data.get('role', 'member')
-        
-        html_content = f"""
-        <html>
-            <body>
-                <h2>Welcome to HMS!</h2>
-                <p>Hi {name},</p>
-                <p>Thank you for joining Hospital Management System as a {role}.</p>
-                <p>We are excited to have you on board. You can now login to your dashboard to:</p>
-                <ul>
-                    {'<li>Manage your availability and appointments</li>' if role == 'doctor' else '<li>Book appointments with top doctors</li>'}
-                    {'<li>View patient history</li>' if role == 'doctor' else '<li>Track your medical history</li>'}
-                </ul>
-                <p>Best regards,<br>The HMS Team</p>
-            </body>
-        </html>
-        """
-        return subject, html_content
-        
-    elif action == 'BOOKING_CONFIRMATION':
-        subject = 'Appointment Confirmation - HMS'
-        patient_name = data.get('patient_name', 'Patient')
-        doctor_name = data.get('doctor_name', 'Doctor')
-        date = data.get('appointment_date', '')
-        time = data.get('appointment_time', '')
-        
-        # Determine if this email is for patient or doctor (simplified to patient for now)
-        # In a real app, you might want to send two emails or have a flag
-        
-        html_content = f"""
-        <html>
-            <body>
-                <h2>Appointment Confirmed</h2>
-                <p>Dear {patient_name},</p>
-                <p>Your appointment has been successfully booked.</p>
-                <div style="background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 15px 0;">
-                    <p><strong>Doctor:</strong> {doctor_name}</p>
-                    <p><strong>Date:</strong> {date}</p>
-                    <p><strong>Time:</strong> {time}</p>
-                </div>
-                <p>Please arrive 10 minutes early.</p>
-                <p>Best regards,<br>The HMS Team</p>
-            </body>
-        </html>
-        """
-        return subject, html_content
-        
-    return None, None
+    to_email = str(body.get('to_email', '')).strip()
+    if not EMAIL_RE.match(to_email):
+        return _response(400, {'error': 'A valid to_email is required'})
 
-def send_smtp_email(to_email, subject, html_content):
-    """Send email using SMTP."""
-    smtp_host = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
-    smtp_port = int(os.environ.get('SMTP_PORT', 587))
+    content = build_email(body.get('action'), body)
+    if content is None:
+        return _response(400, {'error': 'Unknown action'})
+    subject, html = content
+
+    try:
+        send_smtp_email(to_email, subject, html)
+    except Exception:
+        # Log the details for us; never return internals to the caller.
+        logger.exception('SMTP send failed')
+        return _response(502, {'error': 'Email could not be sent'})
+    return _response(200, {'message': 'Email sent'})
+
+
+def build_email(action, data):
+    """Return (subject, html) for a known action, or None.
+
+    Every value from the request is HTML-escaped. Unescaped, a patient name
+    like `<a href="https://evil.example">Reset password</a>` would be rendered
+    as a real link inside an official-looking Mediflow email.
+    """
+    patient = escape(str(data.get('patient_name') or 'Patient'))
+    doctor = escape(str(data.get('doctor_name') or 'your doctor'))
+    date = escape(str(data.get('appointment_date', '')))
+    time = escape(str(data.get('appointment_time', '')))
+    details = (
+        '<div style="background-color:#f8f9fa;padding:15px;border-radius:5px;margin:15px 0;">'
+        f'<p><strong>Doctor:</strong> {doctor}</p>'
+        f'<p><strong>Date:</strong> {date}</p>'
+        f'<p><strong>Time:</strong> {time}</p>'
+        '</div>'
+    )
+
+    if action == 'BOOKING_CONFIRMATION':
+        return 'Appointment confirmed - Mediflow', (
+            f'<html><body><h2>Appointment confirmed</h2><p>Dear {patient},</p>'
+            f'<p>Your appointment has been booked.</p>{details}'
+            '<p>Please arrive 10 minutes early.</p><p>Mediflow</p></body></html>'
+        )
+    if action == 'APPOINTMENT_CANCELLED':
+        return 'Appointment cancelled - Mediflow', (
+            f'<html><body><h2>Appointment cancelled</h2><p>Dear {patient},</p>'
+            f'<p>This appointment has been cancelled.</p>{details}'
+            '<p>You can book a new slot at any time.</p><p>Mediflow</p></body></html>'
+        )
+    return None
+
+
+def send_smtp_email(to_email, subject, html):
+    """Send via SMTP. Raises on any failure.
+
+    With EMAIL_DRY_RUN=true (local `serverless offline` only) the email is
+    logged instead of sent. Missing SMTP settings in any other case are an
+    error, not a silent "success".
+    """
+    if os.environ.get('EMAIL_DRY_RUN', '').lower() == 'true':
+        logger.info('Dry run: would send %r to %s', subject, to_email)
+        return
+
     smtp_user = os.environ.get('SMTP_USER')
     smtp_password = os.environ.get('SMTP_PASSWORD')
-    
     if not smtp_user or not smtp_password:
-        print("SMTP credentials not configured. Mocking email send.")
-        print(f"To: {to_email}")
-        print(f"Subject: {subject}")
-        return True
-        
-    try:
-        msg = MIMEMultipart()
-        msg['From'] = smtp_user
-        msg['To'] = to_email
-        msg['Subject'] = subject
-        
-        msg.attach(MIMEText(html_content, 'html'))
-        
-        server = smtplib.SMTP(smtp_host, smtp_port)
+        raise RuntimeError('SMTP_USER / SMTP_PASSWORD are not configured')
+
+    msg = MIMEText(html, 'html')
+    msg['From'] = os.environ.get('SMTP_FROM', smtp_user)
+    msg['To'] = to_email
+    msg['Subject'] = subject
+
+    host = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
+    port = int(os.environ.get('SMTP_PORT', '587'))
+    with smtplib.SMTP(host, port, timeout=10) as server:
         server.starttls()
         server.login(smtp_user, smtp_password)
         server.send_message(msg)
-        server.quit()
-        return True
-    except Exception as e:
-        print(f"SMTP Error: {e}")
-        return False

@@ -1,10 +1,12 @@
 import { CalendarDays, Clock3, Eye, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../api/client';
+import { getAllPages } from '../../api/client';
 import Alert from '../../components/Alert';
 import PageHeader from '../../components/PageHeader';
-import { getErrorMessage, unwrapResults } from '../../utils/errors';
+import StatusPill from '../../components/StatusPill';
+import { getErrorMessage } from '../../utils/errors';
+import { formatDate, formatTimeRange } from '../../utils/format';
 
 const statusOptions = [
   ['all', 'All statuses'],
@@ -29,8 +31,8 @@ export default function PatientHistory() {
 
     setLoading(true);
     setError('');
-    api.get(`/api/appointments/patient-history/?${params.toString()}`)
-      .then(({ data }) => setHistory(unwrapResults(data)))
+    getAllPages(`/api/appointments/patient-history/?${params.toString()}`)
+      .then(setHistory)
       .catch((err) => setError(getErrorMessage(err, 'Could not load patient history.')))
       .finally(() => setLoading(false));
   }, [filters]);
@@ -43,64 +45,74 @@ export default function PatientHistory() {
   return (
     <>
       <PageHeader
+        eyebrow="Patients"
         title="Patient history"
         subtitle="Review consultation records for patients seen by you."
       />
 
       <section className="card mb-6">
         <div className="mb-4 flex items-center gap-2">
-          <Search size={18} className="text-slate-500" />
-          <h2 className="font-semibold text-slate-800">Find a consultation</h2>
+          <Search size={18} className="text-ink-500" aria-hidden="true" />
+          <h2 className="font-display text-lg font-extrabold tracking-tight text-ink-900">Find a consultation</h2>
         </div>
-        <div className="grid gap-3 md:grid-cols-4">
-          <input
-            name="patient"
-            className="field md:col-span-2"
-            placeholder="Patient name or email"
-            value={filters.patient}
-            onChange={updateFilter}
-          />
-          <select name="status" className="field" value={filters.status} onChange={updateFilter}>
-            {statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <div className="grid grid-cols-2 gap-2 md:col-span-4">
-            <label className="text-xs font-semibold text-slate-500">
-              From
-              <input type="date" name="date_from" className="field mt-1" value={filters.date_from} onChange={updateFilter} />
-            </label>
-            <label className="text-xs font-semibold text-slate-500">
-              To
-              <input type="date" name="date_to" className="field mt-1" value={filters.date_to} onChange={updateFilter} />
-            </label>
-          </div>
+        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
+          <label className="sm:col-span-2">
+            <span className="sign mb-1.5 block text-ink-600">Patient</span>
+            <input
+              name="patient"
+              className="field"
+              placeholder="Patient name or email"
+              value={filters.patient}
+              onChange={updateFilter}
+            />
+          </label>
+          <label className="sm:col-span-2">
+            <span className="sign mb-1.5 block text-ink-600">Status</span>
+            <select name="status" className="field" value={filters.status} onChange={updateFilter}>
+              {statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="sign mb-1.5 block text-ink-600">From</span>
+            <input type="date" name="date_from" className="field" value={filters.date_from} onChange={updateFilter} />
+          </label>
+          <label>
+            <span className="sign mb-1.5 block text-ink-600">To</span>
+            <input type="date" name="date_to" className="field" value={filters.date_to} onChange={updateFilter} />
+          </label>
         </div>
       </section>
 
       <Alert type="error">{error}</Alert>
 
       {loading ? (
-        <p className="text-slate-600">Loading patient history...</p>
+        <p className="text-ink-600">Loading patient history...</p>
       ) : history.length === 0 ? (
-        <div className="card text-center text-slate-600">No patient history matches these filters.</div>
+        <div className="card text-center text-ink-600">No patient history matches these filters.</div>
       ) : (
-        <section className="space-y-3">
+        <section className="space-y-3" aria-label="Consultations">
           {history.map((visit) => (
             <article key={visit.id} className="card">
               <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                <div>
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-semibold text-slate-800">{visit.patient_name || 'Unnamed patient'}</h2>
-                    <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold capitalize text-slate-700">
-                      {visit.status.replace('_', ' ')}
+                    <h2 className="font-display text-lg font-extrabold tracking-tight text-ink-900">
+                      {visit.patient_name || 'Unnamed patient'}
+                    </h2>
+                    <StatusPill status={visit.status} />
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarDays size={15} aria-hidden="true" /> {formatDate(visit.date)}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock3 size={15} aria-hidden="true" /> {formatTimeRange(visit.start_time, visit.end_time)}
                     </span>
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
-                    <span className="inline-flex items-center gap-1"><CalendarDays size={15} /> {visit.date}</span>
-                    <span className="inline-flex items-center gap-1"><Clock3 size={15} /> {visit.start_time} - {visit.end_time}</span>
-                  </div>
+                  {visit.reason && <p className="mt-1 text-sm text-ink-500">{visit.reason}</p>}
                 </div>
-                <Link className="btn-secondary inline-flex items-center justify-center gap-2" to={`/doctor/appointments/${visit.id}/patient`}>
-                  <Eye size={16} />
+                <Link className="btn-secondary shrink-0" to={`/doctor/appointments/${visit.id}/patient`}>
+                  <Eye size={16} aria-hidden="true" />
                   View details
                 </Link>
               </div>
