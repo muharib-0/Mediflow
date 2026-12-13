@@ -16,3 +16,4 @@ tzdata==2026.3                # timezone data on Windows
 gunicorn==23.0.0              # production web server
 whitenoise==6.9.0             # serves the Django admin's static files in production
 django-anymail==12.0          # email over an HTTP API (free hosts block outgoing SMTP)
+dj-database-url==2.3.0        # DATABASE_URL (one connection string, e.g. from Neon) -> DATABASES

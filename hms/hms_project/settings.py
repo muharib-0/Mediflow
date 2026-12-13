@@ -9,6 +9,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+import dj_database_url
 from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -95,20 +96,36 @@ WSGI_APPLICATION = 'hms_project.wsgi.application'
 
 # PostgreSQL only: the app uses ArrayField and partial unique indexes, which
 # SQLite doesn't support. `docker compose up -d` starts one locally.
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.getenv('DB_NAME', 'hms_db'),
-        'USER': os.getenv('DB_USER', 'postgres'),
-        'PASSWORD': os.getenv('DB_PASSWORD', ''),
-        'HOST': os.getenv('DB_HOST', 'localhost'),
-        'PORT': os.getenv('DB_PORT', '5432'),
-        # Hosted Postgres (Neon, Supabase, Render) needs DB_SSLMODE=require.
-        'OPTIONS': {'sslmode': os.getenv('DB_SSLMODE', 'prefer')},
-        'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '60')),
-        'CONN_HEALTH_CHECKS': True,
+#
+# Two ways to configure it:
+# - DATABASE_URL: one connection string, as hosts like Neon give it
+#   (postgresql://user:password@host/dbname?sslmode=require). Wins if set.
+#   Use Neon's *unpooled* (direct) URL: its pooler doesn't mix well with
+#   Django keeping connections open (CONN_MAX_AGE).
+# - Otherwise the separate DB_* variables below (local development).
+DB_CONN_MAX_AGE = int(os.getenv('DB_CONN_MAX_AGE', '60'))
+DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
+if DATABASE_URL:
+    # Options in the URL's query string (sslmode, channel_binding) become OPTIONS.
+    DATABASES = {
+        'default': dj_database_url.parse(DATABASE_URL, conn_max_age=DB_CONN_MAX_AGE, conn_health_checks=True),
     }
-}
+    DATABASES['default'].setdefault('OPTIONS', {}).setdefault('sslmode', os.getenv('DB_SSLMODE', 'require'))
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.getenv('DB_NAME', 'hms_db'),
+            'USER': os.getenv('DB_USER', 'postgres'),
+            'PASSWORD': os.getenv('DB_PASSWORD', ''),
+            'HOST': os.getenv('DB_HOST', 'localhost'),
+            'PORT': os.getenv('DB_PORT', '5432'),
+            # Hosted Postgres (Neon, Supabase, Render) needs DB_SSLMODE=require.
+            'OPTIONS': {'sslmode': os.getenv('DB_SSLMODE', 'prefer')},
+            'CONN_MAX_AGE': DB_CONN_MAX_AGE,
+            'CONN_HEALTH_CHECKS': True,
+        }
+    }
 
 AUTH_USER_MODEL = 'accounts.User'
 # Emails are unique per clinic, so login looks the user up within the request's clinic.
