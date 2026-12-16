@@ -1,5 +1,6 @@
-# Local infrastructure for development: `docker compose up -d`
-# Matches the defaults in hms/.env.example.
+# Local development.
+#   docker compose up -d postgres redis   -> database + Redis for `runserver` (ports 5433 / 6380)
+#   docker compose up --build             -> also the API container on http://localhost:8000
 services:
   api:
     build: ./hms
